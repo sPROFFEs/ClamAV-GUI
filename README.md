@@ -68,6 +68,10 @@ Copy your ClamAV definition files into a folder readable by your account. On Lin
 
 On-demand scans and the daemon started by the GUI use this folder. Copy new definitions into the folder when you update offline. An external daemon continues to use its own configuration.
 
+### Installing or updating the engine on Windows
+
+Open **Settings → ClamAV engine** to see the version and path of the active engine. Choose the latest patch of **ClamAV 1.4 LTS** or the latest **stable** release, then select **Install ClamAV engine**. The GUI queries Cisco Talos again before installing, uses the native x64 or ARM64 ZIP, and verifies the published SHA-256. Upgrading the GUI itself leaves the engine version as shown in Settings. Linux and macOS use their package managers for the engine.
+
 ---
 
 ## Manual Download & Building

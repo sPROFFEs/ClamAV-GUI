@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\ClamAVGui.Platform\ClamAVGui.Platform.csproj" />
     <ProjectReference Include="..\..\src\ClamAVGui.Platform.Linux\ClamAVGui.Platform.Linux.csproj" />
     <ProjectReference Include="..\..\src\ClamAVGui.Platform.MacOS\ClamAVGui.Platform.MacOS.csproj" />
+    <ProjectReference Include="..\..\src\ClamAVGui.Platform.Windows\ClamAVGui.Platform.Windows.csproj" />
   </ItemGroup>
 
 </Project>

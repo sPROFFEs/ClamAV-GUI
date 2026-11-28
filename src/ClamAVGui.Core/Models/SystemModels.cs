@@ -1,5 +1,18 @@
 namespace ClamAVGui.Core.Models;
 
+public enum ClamAvEngineChannel
+{
+    LongTermSupport,
+    Stable
+}
+
+public sealed record ClamAvEngineRelease(ClamAvEngineChannel Channel, Version Version, string Architecture)
+{
+    public string Label => Channel == ClamAvEngineChannel.LongTermSupport
+        ? $"ClamAV {Version} LTS ({Architecture})"
+        : $"ClamAV {Version} stable ({Architecture})";
+}
+
 public abstract record ClamdEndpoint;
 
 public sealed record TcpClamdEndpoint(string Host, int Port) : ClamdEndpoint

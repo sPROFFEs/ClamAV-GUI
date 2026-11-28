@@ -1,116 +1,144 @@
 using System.IO.Compression;
 using System.Net.Http;
-using System.Text;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using ClamAVGui.Core.Interfaces;
+using ClamAVGui.Core.Models;
+using ClamAVGui.Core.Services;
 using ClamAVGui.Platform.Interfaces;
 
 namespace ClamAVGui.Platform.Windows;
 
-public sealed class WindowsClamAvInstallerService : IClamAvInstallerService
+public sealed class WindowsClamAvInstallerService(
+    IPlatformService platformService,
+    ISettingsService settingsService,
+    IProcessRunner processRunner,
+    HttpClient? httpClient = null) : IVersionedClamAvInstallerService
 {
-    private readonly IPlatformService _platformService;
-    private readonly ISettingsService _settingsService;
+    private static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly string[] RequiredBinaries = ["clamscan.exe", "freshclam.exe", "clamd.exe", "clamdscan.exe"];
+    private readonly HttpClient _http = httpClient ?? DefaultHttp;
 
-    public bool SupportsAutomaticInstallation => true;
-    public string RecommendedCommandOrMethod => "Download and set up standalone official ClamAV Windows binaries (automatic).";
+    public bool SupportsAutomaticInstallation => RuntimeInformation.OSArchitecture is Architecture.X64 or Architecture.Arm64;
+    public string RecommendedCommandOrMethod => "Install a portable package from Cisco Talos. Updating the GUI does not update the engine.";
 
-    public WindowsClamAvInstallerService(
-        IPlatformService platformService,
-        ISettingsService settingsService)
+    public async Task<IReadOnlyList<ClamAvEngineRelease>> GetReleasesAsync(CancellationToken cancellationToken = default)
     {
-        _platformService = platformService;
-        _settingsService = settingsService;
+        var packages = await new WindowsClamAvReleaseCatalog(_http)
+            .GetPackagesAsync(RuntimeInformation.OSArchitecture, cancellationToken);
+        return packages.Select(package => package.Release).ToArray();
     }
 
-    public async Task<bool> InstallAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    public Task<bool> InstallAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
+        InstallAsync(ClamAvEngineChannel.LongTermSupport, progress, cancellationToken);
+
+    public async Task<bool> InstallAsync(ClamAvEngineChannel channel, IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
     {
-        var targetEngineDir = Path.Combine(_platformService.UserDataDirectory, "clamav-engine");
-        Directory.CreateDirectory(targetEngineDir);
-
-        progress?.Report("Downloading official ClamAV Windows binaries...");
-
-        // Official standalone 64-bit ClamAV release
-        var downloadUrl = "https://www.clamav.net/downloads/production/clamav-1.4.2.win.x64.zip";
-        var tempZip = Path.Combine(Path.GetTempPath(), $"clamav-win-engine-{Guid.NewGuid():N}.zip");
+        var engineDirectory = Path.Combine(platformService.UserDataDirectory, "clamav-engine");
+        var stagingDirectory = Path.Combine(engineDirectory, $".install-{Guid.NewGuid():N}");
+        string? installedDirectory = null;
+        var activated = false;
 
         try
         {
-            using (var httpClient = new HttpClient())
-            {
-                httpClient.Timeout = TimeSpan.FromMinutes(5);
-                var response = await httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-                response.EnsureSuccessStatusCode();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(10));
+            var token = timeout.Token;
 
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var fileStream = new FileStream(tempZip, FileMode.Create, FileAccess.Write, FileShare.None);
-                await stream.CopyToAsync(fileStream, cancellationToken);
+            progress?.Report("Checking the latest engine releases from Cisco Talos…");
+            var architecture = RuntimeInformation.OSArchitecture;
+            var packages = await new WindowsClamAvReleaseCatalog(_http).GetPackagesAsync(architecture, token);
+            var package = packages.SingleOrDefault(candidate => candidate.Release.Channel == channel)
+                ?? throw new InvalidOperationException("The selected release channel has no compatible package. Check available versions again.");
+            progress?.Report($"Downloading {package.Release.Label}…");
+
+            Directory.CreateDirectory(stagingDirectory);
+            var zipPath = Path.Combine(stagingDirectory, "engine.zip");
+            await DownloadVerifiedAsync(package, zipPath, token);
+
+            progress?.Report("Extracting and verifying the engine…");
+            var extractDirectory = Path.Combine(stagingDirectory, "archive");
+            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, extractDirectory), token);
+            token.ThrowIfCancellationRequested();
+
+            var scanner = Directory.GetFiles(extractDirectory, "clamscan.exe", SearchOption.AllDirectories).Single();
+            var binDirectory = Path.GetDirectoryName(scanner)!;
+            var machine = architecture == Architecture.Arm64 ? Machine.Arm64 : Machine.Amd64;
+            foreach (var name in RequiredBinaries)
+            {
+                using var exe = File.OpenRead(Path.Combine(binDirectory, name));
+                using var pe = new PEReader(exe);
+                if (pe.PEHeaders.PEHeader == null || pe.PEHeaders.CoffHeader.Machine != machine)
+                    throw new InvalidDataException($"{name} does not match the selected {package.Release.Architecture} package.");
             }
 
-            progress?.Report("Extracting ClamAV binaries...");
-            var extractTemp = Path.Combine(Path.GetTempPath(), $"clamav-extracted-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(extractTemp);
+            var actualVersion = await processRunner.ReadClamAvVersionAsync(scanner, token);
+            if (actualVersion != package.Release.Version)
+                throw new InvalidDataException($"clamscan reported {actualVersion}, expected {package.Release.Version}.");
 
-            ZipFile.ExtractToDirectory(tempZip, extractTemp, overwriteFiles: true);
+            // The installation used by earlier GUI releases already stores its signatures here.
+            var database = Path.Combine(engineDirectory, "database");
+            Directory.CreateDirectory(database);
+            var versionsDirectory = Path.Combine(engineDirectory, "versions");
+            Directory.CreateDirectory(versionsDirectory);
+            installedDirectory = Path.Combine(versionsDirectory,
+                $"{package.Release.Version}-{package.Release.Architecture}-{Guid.NewGuid():N}");
 
-            // Locate bin directory inside archive (sometimes root, sometimes folder named clamav-*)
-            var clamScanFound = Directory.GetFiles(extractTemp, "clamscan.exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (clamScanFound != null)
-            {
-                var sourceBinDir = Path.GetDirectoryName(clamScanFound)!;
-                foreach (var file in Directory.GetFiles(sourceBinDir, "*.*"))
-                {
-                    var destFile = Path.Combine(targetEngineDir, Path.GetFileName(file));
-                    File.Copy(file, destFile, overwrite: true);
-                }
-            }
+            await File.WriteAllLinesAsync(Path.Combine(binDirectory, "freshclam.conf"),
+                [$"DatabaseDirectory \"{database}\"", $"UpdateLogFile \"{Path.Combine(installedDirectory, "freshclam.log")}\"",
+                 "DatabaseMirror database.clamav.net"], token);
+            await File.WriteAllLinesAsync(Path.Combine(binDirectory, "clamd.conf"),
+                [$"DatabaseDirectory \"{database}\"", $"LogFile \"{Path.Combine(installedDirectory, "clamd.log")}\"",
+                 "TCPSocket 3310", "TCPAddr 127.0.0.1", "LogTime yes"], token);
 
-            progress?.Report("Initializing database and configuration files...");
-            var dbDir = Path.Combine(targetEngineDir, "database");
-            Directory.CreateDirectory(dbDir);
-
-            var freshclamConf = Path.Combine(targetEngineDir, "freshclam.conf");
-            if (!File.Exists(freshclamConf))
-            {
-                var sb = new StringBuilder();
-                sb.AppendLine($"DatabaseDirectory \"{dbDir}\"");
-                sb.AppendLine($"UpdateLogFile \"{Path.Combine(targetEngineDir, "freshclam.log")}\"");
-                sb.AppendLine("DatabaseMirror database.clamav.net");
-                await File.WriteAllTextAsync(freshclamConf, sb.ToString(), cancellationToken);
-            }
-
-            var clamdConf = Path.Combine(targetEngineDir, "clamd.conf");
-            if (!File.Exists(clamdConf))
-            {
-                var sb = new StringBuilder();
-                sb.AppendLine($"DatabaseDirectory \"{dbDir}\"");
-                sb.AppendLine($"LogFile \"{Path.Combine(targetEngineDir, "clamd.log")}\"");
-                sb.AppendLine("TCPSocket 3310");
-                sb.AppendLine("TCPAddr 127.0.0.1");
-                sb.AppendLine("LogTime yes");
-                await File.WriteAllTextAsync(clamdConf, sb.ToString(), cancellationToken);
-            }
-
-            var settings = await _settingsService.LoadSettingsAsync(cancellationToken);
-            settings.CustomClamAvPath = targetEngineDir;
-            await _settingsService.SaveSettingsAsync(settings, cancellationToken);
-
-            progress?.Report("ClamAV engine installed and configured successfully!");
+            Directory.Move(binDirectory, installedDirectory);
+            var settings = await settingsService.LoadSettingsAsync(token);
+            settings.CustomClamAvPath = installedDirectory;
+            await settingsService.SaveSettingsAsync(settings, token);
+            activated = true;
+            progress?.Report($"{package.Release.Label} installed. Run a signature update if the database is empty.");
             return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            progress?.Report($"Installation failed: {ex.Message}");
+            progress?.Report($"Engine installation failed. {ex.Message}");
             return false;
         }
         finally
         {
-            try
-            {
-                if (File.Exists(tempZip)) File.Delete(tempZip);
-            }
-            catch
-            {
-            }
+            DeleteDirectory(stagingDirectory);
+            if (!activated && installedDirectory != null) DeleteDirectory(installedDirectory);
         }
+    }
+
+    private async Task DownloadVerifiedAsync(WindowsClamAvReleaseCatalog.Package package,
+        string path, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
+        await using (var destination = File.Create(path))
+            await source.CopyToAsync(destination, cancellationToken);
+
+        await using var archive = File.OpenRead(path);
+        if (archive.Length != package.Size ||
+            !CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(archive, cancellationToken), package.Digest))
+            throw new InvalidDataException("The downloaded ZIP does not match the size or SHA-256 published by Talos.");
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

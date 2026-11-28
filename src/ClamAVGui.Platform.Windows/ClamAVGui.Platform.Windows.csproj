@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ClamAVGui.Platform\ClamAVGui.Platform.csproj" />
+    <InternalsVisibleTo Include="ClamAVGui.Platform.Tests" />
   </ItemGroup>
 
   <ItemGroup>

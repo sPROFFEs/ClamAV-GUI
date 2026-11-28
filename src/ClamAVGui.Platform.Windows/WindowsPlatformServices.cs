@@ -48,7 +48,7 @@ public sealed class WindowsPlatformService : IPlatformService
     }
 }
 
-public sealed class WindowsClamAvBinaryLocator : IClamAvBinaryLocator
+public sealed class WindowsClamAvBinaryLocator(IPlatformService platformService) : IClamAvBinaryLocator
 {
     public Task<ClamAvInstallation?> FindInstallationAsync(
         string? customPath = null,
@@ -85,6 +85,12 @@ public sealed class WindowsClamAvBinaryLocator : IClamAvBinaryLocator
                 var clamd = Path.Combine(root, "clamd.exe");
                 var clamdscan = Path.Combine(root, "clamdscan.exe");
                 var dbDir = Path.Combine(root, "database");
+                var managedRoot = Path.Combine(platformService.UserDataDirectory, "clamav-engine");
+                if (string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))),
+                    Path.Combine(managedRoot, "versions"), StringComparison.OrdinalIgnoreCase))
+                {
+                    dbDir = Path.Combine(managedRoot, "database");
+                }
 
                 return Task.FromResult<ClamAvInstallation?>(new ClamAvInstallation
                 {

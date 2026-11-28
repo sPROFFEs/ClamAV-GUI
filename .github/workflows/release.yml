@@ -85,7 +85,7 @@ jobs:
           if-no-files-found: error
 
   windows-installer-parse:
-    name: Validate Windows installer syntax
+    name: Validate Windows installer and engine
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -99,6 +99,19 @@ jobs:
           if ($Errors.Count -gt 0) {
             throw ($Errors | Out-String)
           }
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install and verify the official ClamAV engine
+        env:
+          CLAMAV_GUI_WINDOWS_ENGINE_SMOKE: '1'
+        run: >-
+          dotnet test tests/ClamAVGui.Platform.Tests/ClamAVGui.Platform.Tests.csproj
+          --configuration Release
+          --filter FullyQualifiedName~WindowsEngineInstallerTests
 
   publish:
     name: Publish GitHub Release

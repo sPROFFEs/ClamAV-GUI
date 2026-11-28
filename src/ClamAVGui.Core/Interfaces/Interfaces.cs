@@ -160,3 +160,10 @@ public interface IClamAvInstallerService
     string RecommendedCommandOrMethod { get; }
     Task<bool> InstallAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default);
 }
+
+public interface IVersionedClamAvInstallerService : IClamAvInstallerService
+{
+    Task<IReadOnlyList<ClamAvEngineRelease>> GetReleasesAsync(CancellationToken cancellationToken = default);
+    Task<bool> InstallAsync(ClamAvEngineChannel channel, IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default);
+}
