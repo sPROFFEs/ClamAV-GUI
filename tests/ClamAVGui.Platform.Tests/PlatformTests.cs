@@ -60,7 +60,8 @@ public class PlatformTests
     {
         var service = new MacOsPlatformService();
         Assert.Equal(PlatformKind.MacOS, service.Platform);
-        Assert.Contains("Library/Application Support/ClamAVGui", service.UserDataDirectory);
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "Library", "Application Support", "ClamAVGui"), service.UserDataDirectory);
         Assert.True(service.Capabilities.SupportsClamScan);
     }
 
