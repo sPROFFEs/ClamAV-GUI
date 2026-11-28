@@ -31,7 +31,7 @@ public sealed class QuarantineService : IQuarantineService
 
     private async Task<(string Dir, string MetaFile)> GetPathsAsync()
     {
-        var dir = await _directoryProvider();
+        var dir = Path.GetFullPath(await _directoryProvider());
         Directory.CreateDirectory(dir);
         var meta = Path.Combine(dir, "quarantine.json");
         return (dir, meta);
@@ -204,6 +204,39 @@ public sealed class QuarantineService : IQuarantineService
             {
                 await SaveInternalAsync(metaFile, existing, cancellationToken);
             }
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    public async Task PruneBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default)
+    {
+        await _lock.WaitAsync(cancellationToken);
+        try
+        {
+            var (directory, metadata) = await GetPathsAsync();
+            var items = await LoadInternalAsync(metadata, cancellationToken);
+            int removed = 0;
+            foreach (var item in items.Where(item => item.QuarantinedAt < cutoff).ToArray())
+            {
+                // Only delete vault objects created by the GUI, never originals or arbitrary metadata paths.
+                var expected = Path.GetFullPath(Path.Combine(directory, $"{item.Id:N}.quarantine"));
+                if (!string.Equals(expected, item.QuarantinePath, StringComparison.Ordinal))
+                    continue;
+                try
+                {
+                    File.Delete(expected);
+                    items.Remove(item);
+                    removed++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogWarning(ex, "Could not purge quarantined item {Id}", item.Id);
+                }
+            }
+            if (removed > 0) await SaveInternalAsync(metadata, items, CancellationToken.None);
         }
         finally
         {

@@ -41,14 +41,20 @@ public sealed class HistoryService : IHistoryService
         }
     }
 
-    public async Task LogEventAsync(string eventType, string details, CancellationToken cancellationToken = default)
-    {
-        var ev = new HistoryEvent
+    public Task LogEventAsync(string eventType, string details, CancellationToken cancellationToken = default) =>
+        AppendAsync(new HistoryEvent { EventType = eventType, Details = details }, cancellationToken);
+
+    public Task LogScanReportAsync(ScanReport report, CancellationToken cancellationToken = default) =>
+        AppendAsync(new HistoryEvent
         {
-            Timestamp = DateTime.UtcNow,
-            EventType = eventType,
-            Details = details
-        };
+            Timestamp = report.FinishedAt.UtcDateTime,
+            EventType = "Scan",
+            Details = $"Scan completed for {string.Join(", ", report.Targets.Select(target => target.Path))}. Verdict: {report.Verdict}. Threats: {report.Detections.Count}.",
+            Report = report
+        }, cancellationToken);
+
+    private async Task AppendAsync(HistoryEvent ev, CancellationToken cancellationToken)
+    {
 
         await _fileLock.WaitAsync(cancellationToken);
         try
@@ -69,6 +75,23 @@ public sealed class HistoryService : IHistoryService
 
             events.Insert(0, ev);
             await SaveInternalAsync(events, cancellationToken);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    public async Task PruneBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default)
+    {
+        await _fileLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (!File.Exists(_historyFilePath)) return;
+            var json = await File.ReadAllTextAsync(_historyFilePath, cancellationToken);
+            var events = JsonSerializer.Deserialize<List<HistoryEvent>>(json) ?? new();
+            if (events.RemoveAll(item => item.Timestamp < cutoff) > 0)
+                await SaveInternalAsync(events, cancellationToken);
         }
         finally
         {

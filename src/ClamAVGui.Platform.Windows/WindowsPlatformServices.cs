@@ -158,9 +158,10 @@ public sealed class WindowsStartupService : IStartupService
     }
 }
 
-public sealed class WindowsSchedulerService : ISchedulerService
+public sealed class WindowsSchedulerService : ISchedulerService, ISignatureUpdateScheduler
 {
     private const string TaskName = "ClamAV-GUI Daily Scan";
+    private const string UpdateTaskName = "ClamAV-GUI Signature Updates";
 
     public async Task<IReadOnlyList<ScheduledScan>> GetSchedulesAsync(CancellationToken cancellationToken = default)
     {
@@ -181,7 +182,7 @@ public sealed class WindowsSchedulerService : ISchedulerService
 
     public async Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default)
     {
-        var res = await RunSchtasksAsync($"/Query /TN \"{TaskName}\"", cancellationToken);
+        var res = await RunSchtasksAsync(["/Query", "/TN", TaskName], cancellationToken);
         return res.ExitCode == 0;
     }
 
@@ -191,20 +192,38 @@ public sealed class WindowsSchedulerService : ISchedulerService
         if (string.IsNullOrWhiteSpace(exec)) return "Could not determine process path.";
 
         var formattedTime = $"{timeOfDay.Hours:00}:{timeOfDay.Minutes:00}";
-        var tr = $"\"{exec}\" --scan \"{targetPath}\"";
-        var args = $"/Create /F /SC DAILY /TN \"{TaskName}\" /TR \"{tr}\" /ST {formattedTime}";
+        var target = targetPath.EndsWith('\\') ? targetPath + "\\" : targetPath;
+        var tr = $"\"{exec}\" --scheduled-scan \"{target}\"";
 
-        var res = await RunSchtasksAsync(args, cancellationToken);
+        var res = await RunSchtasksAsync(["/Create", "/F", "/SC", "DAILY", "/TN", TaskName, "/TR", tr, "/ST", formattedTime],
+            cancellationToken);
         return res.ExitCode == 0 ? $"Scheduled daily scan at {formattedTime}" : $"Failed to schedule scan: {res.Output}";
     }
 
     public async Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
     {
-        var res = await RunSchtasksAsync($"/Delete /F /TN \"{TaskName}\"", cancellationToken);
+        var res = await RunSchtasksAsync(["/Delete", "/F", "/TN", TaskName], cancellationToken);
         return res.ExitCode == 0 ? "Scheduled scan removed." : $"Failed to remove schedule: {res.Output}";
     }
 
-    private static async Task<(int ExitCode, string Output)> RunSchtasksAsync(string arguments, CancellationToken cancellationToken)
+    public async Task SetEveryTwoDaysAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        if (!enabled)
+        {
+            var existing = await RunSchtasksAsync(["/Query", "/TN", UpdateTaskName], cancellationToken);
+            if (existing.ExitCode != 0) return;
+        }
+
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Could not find the app executable.");
+        string[] arguments = enabled
+            ? ["/Create", "/F", "/SC", "DAILY", "/MO", "2", "/ST", "12:00", "/IT", "/TN",
+               UpdateTaskName, "/TR", $"\"{executable}\" --update-definitions"]
+            : ["/Delete", "/F", "/TN", UpdateTaskName];
+        var result = await RunSchtasksAsync(arguments, cancellationToken);
+        if (result.ExitCode != 0) throw new InvalidOperationException(result.Output);
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunSchtasksAsync(string[] arguments, CancellationToken cancellationToken)
     {
         try
         {
@@ -213,7 +232,6 @@ public sealed class WindowsSchedulerService : ISchedulerService
                 StartInfo = new ProcessStartInfo
                 {
                     FileName = "schtasks.exe",
-                    Arguments = arguments,
                     CreateNoWindow = true,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
@@ -221,12 +239,13 @@ public sealed class WindowsSchedulerService : ISchedulerService
                 }
             };
 
+            foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
             process.Start();
-            var stdout = await process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var stderr = await process.StandardError.ReadToEndAsync(cancellationToken);
+            var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderr = process.StandardError.ReadToEndAsync(cancellationToken);
             await process.WaitForExitAsync(cancellationToken);
 
-            var combined = string.IsNullOrWhiteSpace(stderr) ? stdout : $"{stdout}\n{stderr}";
+            var combined = $"{await stdout}\n{await stderr}";
             return (process.ExitCode, combined.Trim());
         }
         catch (Exception ex)

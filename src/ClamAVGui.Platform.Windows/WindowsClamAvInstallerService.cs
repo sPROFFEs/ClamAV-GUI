@@ -7,6 +7,7 @@ using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Core.Services;
 using ClamAVGui.Platform.Interfaces;
+using ClamAVGui.Platform.Services;
 
 namespace ClamAVGui.Platform.Windows;
 
@@ -14,11 +15,11 @@ public sealed class WindowsClamAvInstallerService(
     IPlatformService platformService,
     ISettingsService settingsService,
     IProcessRunner processRunner,
-    HttpClient? httpClient = null) : IVersionedClamAvInstallerService
+    HttpClient? httpClient = null,
+    ProxyNetwork? network = null) : IVersionedClamAvInstallerService
 {
     private static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly string[] RequiredBinaries = ["clamscan.exe", "freshclam.exe", "clamd.exe", "clamdscan.exe"];
-    private readonly HttpClient _http = httpClient ?? DefaultHttp;
     private string EngineDirectory => Path.Combine(platformService.UserDataDirectory, "clamav-engine");
     private string VersionsDirectory => Path.Combine(EngineDirectory, "versions");
 
@@ -27,7 +28,8 @@ public sealed class WindowsClamAvInstallerService(
 
     public async Task<IReadOnlyList<ClamAvEngineRelease>> GetReleasesAsync(CancellationToken cancellationToken = default)
     {
-        var packages = await new WindowsClamAvReleaseCatalog(_http)
+        using var configured = network != null ? await network.CreateClientAsync(cancellationToken) : null;
+        var packages = await new WindowsClamAvReleaseCatalog(httpClient ?? configured ?? DefaultHttp)
             .GetPackagesAsync(RuntimeInformation.OSArchitecture, cancellationToken);
         return packages.Select(package => package.Release).ToArray();
     }
@@ -105,14 +107,16 @@ public sealed class WindowsClamAvInstallerService(
 
             progress?.Report("Checking the latest engine releases from Cisco Talos…");
             var architecture = RuntimeInformation.OSArchitecture;
-            var packages = await new WindowsClamAvReleaseCatalog(_http).GetPackagesAsync(architecture, token);
+            using var configured = network != null ? await network.CreateClientAsync(token) : null;
+            var http = httpClient ?? configured ?? DefaultHttp;
+            var packages = await new WindowsClamAvReleaseCatalog(http).GetPackagesAsync(architecture, token);
             var package = packages.SingleOrDefault(candidate => candidate.Release.Channel == channel)
                 ?? throw new InvalidOperationException("The selected release channel has no compatible package. Check available versions again.");
             progress?.Report($"Downloading {package.Release.Label}…");
 
             Directory.CreateDirectory(stagingDirectory);
             var zipPath = Path.Combine(stagingDirectory, "engine.zip");
-            await DownloadVerifiedAsync(package, zipPath, token);
+            await DownloadVerifiedAsync(http, package, zipPath, token);
 
             progress?.Report("Extracting and verifying the engine…");
             var extractDirectory = Path.Combine(stagingDirectory, "archive");
@@ -189,10 +193,10 @@ public sealed class WindowsClamAvInstallerService(
         return pe.PEHeaders.CoffHeader.Machine;
     }
 
-    private async Task DownloadVerifiedAsync(WindowsClamAvReleaseCatalog.Package package,
+    private static async Task DownloadVerifiedAsync(HttpClient http, WindowsClamAvReleaseCatalog.Package package,
         string path, CancellationToken cancellationToken)
     {
-        using var response = await _http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
         await using (var destination = File.Create(path))

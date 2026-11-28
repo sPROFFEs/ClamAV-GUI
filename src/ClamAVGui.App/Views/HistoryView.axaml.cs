@@ -19,4 +19,10 @@ public partial class HistoryView : UserControl
             vm.DeleteEventCommand.Execute(item);
         }
     }
+
+    private void OnExportReportClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: HistoryEvent item } && DataContext is HistoryViewModel vm)
+            vm.ExportReportCommand.Execute(item);
+    }
 }

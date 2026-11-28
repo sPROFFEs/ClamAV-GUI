@@ -18,13 +18,19 @@
 **ClamAV-GUI** is a cross-platform desktop application written in C# and powered by **Avalonia UI** that provides a modern graphical interface for the open-source **ClamAV** antivirus engine.
 
 Available natively on:
-- 🐧 **Linux** (`x64`, `ARM64`)
-- 🍏 **macOS** (Apple Silicon `ARM64` & Intel `x64`)
-- 🪟 **Windows** (`x64`, `ARM64`)
+- **Linux** (`x64`, `ARM64`)
+- **macOS** (Apple Silicon `ARM64` & Intel `x64`)
+- **Windows** (`x64`, `ARM64`)
+
+## Screenshots
+
+![ClamAV GUI protection overview](assets_readme/dashboard.png)
+
+![ClamAV GUI settings](assets_readme/settings.png)
 
 ---
 
-## ⚡ Quick Install (One-Liners)
+## Quick Install (One-Liners)
 
 ### Linux & macOS
 
@@ -52,15 +58,31 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 ## Features
 
-- 🔍 **Manual Scanning**: Scan single files or recursive directories with live progress tracking, threat highlighting, and 1-click quarantine.
-- ⚡ **Quick Scan Preset**: Scan your User / Downloads directory with one click.
-- 🔄 **Virus Definitions Updater**: Integrated `freshclam` updates with live logs, status metrics, and cancellation support.
-- ☣️ **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
-- ⚙️ **Daemon Control (`clamd`)**: Start, stop, and reload the ClamAV daemon using secure local loopback sockets without risking external system daemons.
-- 👁️ **Real-Time Monitoring**: Debounced filesystem watcher for user-defined folders with inclusion filters and exclusion lists.
-- ⏰ **Scheduled Scans**: Configure daily scans with Windows Task Scheduler.
-- 🩺 **Diagnostics & Health Check**: Automatic validation of engine components, socket connections, and privacy-redacted diagnostic export.
-- 🛠️ **Auto-Detection**: Auto-detects system ClamAV binaries across `$PATH` and standard platform directories in one click.
+- **Manual Scanning**: Scan single files or recursive directories with live progress tracking, threat highlighting, and 1-click quarantine.
+- **Quick Scan Preset**: Scan your User / Downloads directory with one click.
+- **Virus Definitions Updater**: Integrated `freshclam` updates with live logs, status metrics, and cancellation support.
+- **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
+- **Daemon Control (`clamd`)**: Start, stop, and reload the ClamAV daemon using secure local loopback sockets without risking external system daemons.
+- **Real-Time Monitoring**: Debounced filesystem watcher for user-defined folders with inclusion filters and exclusion lists.
+- **Scheduled Scans**: Configure daily scans with Windows Task Scheduler.
+- **Diagnostics & Health Check**: Automatic validation of engine components, socket connections, and privacy-redacted diagnostic export.
+- **Auto-Detection**: Auto-detects system ClamAV binaries across `$PATH` and standard platform directories in one click.
+
+### Scan reports and retention
+
+Completed, failed, and cancelled scans appear in **Protection history**. Choose **Export report** on a scan to save JSON with the scan type, targets, verdict, statistics, detections, and errors. Reports may contain local file paths.
+
+In **Settings → History and quarantine retention**, choose separate periods for the history and quarantined files. The default is **Keep everything**. Cleanup runs at startup and periodically while the app is open. Expired quarantined files are permanently deleted. Files moved by an older release without a quarantine entry cannot be matched to their original paths or expired automatically.
+
+### Signature updates and proxy
+
+In **Settings → Network and signature updates**, you can check for definitions at startup, every two days, and before scheduled scans on Windows. On Windows, the two-day option also registers a Task Scheduler job that can run while the GUI is closed if you are signed in. On Linux and macOS, the in-app interval runs while the GUI is open. A system-managed FreshClam service keeps its own schedule. Offline signature folders are maintained manually.
+
+The proxy field accepts an HTTP(S) or SOCKS5 URL with host and port, for example `socks5h://127.0.0.1:1080`. Leave it blank to use the defaults. The setting applies to the GUI's update checks and downloads, the Windows engine catalog and installer, and FreshClam runs started directly by the GUI. Configure externally managed services or package managers separately. The proxy field does not store credentials.
+
+### Windows Event Viewer
+
+Enable **Log threat detections in the Application log** in Settings and save. Windows requests administrator authorization to register the **ClamAV GUI** event source. Subsequent detections are logged as event **1001** without elevating the app. File paths remain in the scan report.
 
 ### Offline signatures
 

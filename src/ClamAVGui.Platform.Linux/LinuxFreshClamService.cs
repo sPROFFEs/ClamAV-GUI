@@ -6,7 +6,8 @@ namespace ClamAVGui.Platform.Linux;
 public static class LinuxFreshClamService
 {
     public static async Task<UpdateResult?> TryUpdateAsync(
-        IProcessRunner processRunner, ClamAvInstallation installation, CancellationToken cancellationToken)
+        IProcessRunner processRunner, ClamAvInstallation installation, CancellationToken cancellationToken,
+        bool unattended = false, bool proxyConfigured = false)
     {
         // Debian's freshclam configuration writes to /var/lib/clamav and
         // /var/log/clamav as the clamav user. Run its service through the
@@ -15,6 +16,16 @@ public static class LinuxFreshClamService
             string.Equals(installation.DatabaseDirectory, "/var/lib/clamav", StringComparison.Ordinal) &&
             File.Exists("/usr/bin/systemctl"))
         {
+            if (unattended || proxyConfigured)
+                return new UpdateResult
+                {
+                    Success = unattended,
+                    IsManagedBySystem = true,
+                    Output = "The operating system manages updates.",
+                    Error = unattended ? string.Empty : "Configure the proxy for the system FreshClam service in /etc/clamav/freshclam.conf.",
+                    ExitCode = unattended ? 0 : -1
+                };
+
             if (!File.Exists("/usr/bin/pkexec"))
             {
                 return new UpdateResult

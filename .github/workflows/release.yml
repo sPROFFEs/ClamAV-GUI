@@ -105,13 +105,14 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Install and switch between official ClamAV engines
+      - name: Validate engine switching, scheduled updates and event logging
         env:
           CLAMAV_GUI_WINDOWS_ENGINE_SMOKE: '1'
+          CLAMAV_GUI_WINDOWS_OPERATIONS_SMOKE: '1'
         run: >-
           dotnet test tests/ClamAVGui.Platform.Tests/ClamAVGui.Platform.Tests.csproj
           --configuration Release
-          --filter FullyQualifiedName~WindowsEngineInstallerTests
+          --filter "FullyQualifiedName~WindowsEngineInstallerTests|FullyQualifiedName~WindowsOperationsTests"
 
   publish:
     name: Publish GitHub Release
@@ -170,3 +171,19 @@ jobs:
             throw "Installed application exited during startup with code $($App.ExitCode)."
           }
           Stop-Process -Id $App.Id -Force
+
+      - name: Install a staged package without downloading from the installer
+        shell: powershell
+        run: |
+          $Asset = "ClamAV-GUI-$env:GITHUB_REF_NAME-win-x64.zip"
+          $Package = Join-Path $env:RUNNER_TEMP $Asset
+          Invoke-WebRequest -Uri "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$Asset" -OutFile $Package -UseBasicParsing
+          $env:CLAMAV_GUI_PACKAGE = $Package
+          try {
+            .\install.ps1
+            if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'ClamAV-GUI\ClamAVGui.App.exe'))) { throw "Staged install failed." }
+          }
+          finally {
+            Remove-Item Env:CLAMAV_GUI_PACKAGE
+            Remove-Item -LiteralPath $Package -Force
+          }

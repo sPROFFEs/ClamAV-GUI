@@ -2,6 +2,16 @@ using ClamAVGui.Core.Models;
 
 namespace ClamAVGui.Platform.Interfaces;
 
+public interface IWindowsEventLogSetup
+{
+    Task EnableAsync();
+}
+
+public interface ISignatureUpdateScheduler
+{
+    Task SetEveryTwoDaysAsync(bool enabled, CancellationToken cancellationToken = default);
+}
+
 public enum NotificationSeverity
 {
     Information,

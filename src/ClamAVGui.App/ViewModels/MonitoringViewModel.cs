@@ -56,10 +56,13 @@ public sealed partial class MonitoringViewModel : ViewModelBase
 
             try
             {
+                var settings = await _settingsService.LoadSettingsAsync();
                 var req = new ScanRequest
                 {
+                    Origin = ScanOrigin.Monitoring,
                     Targets = new[] { new ScanTarget { Path = file, Type = ScanTargetType.File } },
-                    Profile = new ScanProfile { Recursive = false }
+                    Profile = new ScanProfile { Recursive = false },
+                    MoveToQuarantine = settings.MoveToQuarantine
                 };
                 var result = await _scanCoordinator.QueueAsync(req);
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>

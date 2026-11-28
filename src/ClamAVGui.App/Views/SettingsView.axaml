@@ -167,6 +167,51 @@
                 </StackPanel>
             </Border>
 
+            <Border Classes="clamav-card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Network and signature updates" FontWeight="SemiBold" FontSize="16"/>
+                    <TextBlock Text="Proxy URL" FontWeight="SemiBold"/>
+                    <TextBox Text="{Binding ProxyUrl}" Watermark="e.g. socks5h://127.0.0.1:1080"/>
+                    <TextBlock Text="HTTP or SOCKS5. Leave blank to use system settings. A system-managed FreshClam service has its own configuration."
+                               FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
+                    <CheckBox Content="Check signatures when the app starts" IsChecked="{Binding AutoUpdateDefinitions}"/>
+                    <CheckBox Content="Check signatures every two days" IsChecked="{Binding UpdateDefinitionsEveryTwoDays}"/>
+                    <CheckBox Content="Check signatures before scheduled scans" IsChecked="{Binding UpdateDefinitionsBeforeScheduledScan}"
+                              IsVisible="{Binding SupportsScheduledScanUpdates}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="clamav-card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="History and quarantine retention" FontWeight="SemiBold" FontSize="16"/>
+                    <TextBlock Text="Protection history and scan reports"/>
+                    <ComboBox ItemsSource="{Binding RetentionPeriods}" SelectedItem="{Binding HistoryRetention}"
+                              AutomationProperties.Name="Protection history retention">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RetentionPeriod"><TextBlock Text="{Binding Label}"/></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="Quarantined files"/>
+                    <ComboBox ItemsSource="{Binding RetentionPeriods}" SelectedItem="{Binding QuarantineRetention}"
+                              AutomationProperties.Name="Quarantine retention">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RetentionPeriod"><TextBlock Text="{Binding Label}"/></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="Expired quarantined files are deleted permanently. History retention also removes the corresponding reports."
+                               FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="clamav-card" IsVisible="{Binding SupportsWindowsEventLog}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Windows Event Viewer" FontWeight="SemiBold" FontSize="16"/>
+                    <CheckBox Content="Log threat detections in the Application log" IsChecked="{Binding WriteThreatsToWindowsEventLog}"/>
+                    <TextBlock Text="Windows asks for administrator approval when you save this option for the first time."
+                               FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
             <!-- Save Actions -->
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Classes="clamav-primary" Content="Save settings" Command="{Binding SaveSettingsCommand}"/>

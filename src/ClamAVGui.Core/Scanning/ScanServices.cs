@@ -11,15 +11,21 @@ public sealed class ScanCoordinator : IScanCoordinator
     private readonly SemaphoreSlim _gate;
     private readonly IClamAvScanner _scanner;
     private readonly ILogger<ScanCoordinator> _logger;
+    private readonly IHistoryService? _history;
+    private readonly IThreatEventSink? _eventSink;
 
     public ScanCoordinator(
         IClamAvScanner scanner,
         int maxConcurrency = 1,
-        ILogger<ScanCoordinator>? logger = null)
+        ILogger<ScanCoordinator>? logger = null,
+        IHistoryService? history = null,
+        IThreatEventSink? eventSink = null)
     {
         _scanner = scanner;
         _gate = new SemaphoreSlim(Math.Max(1, maxConcurrency), Math.Max(1, maxConcurrency));
         _logger = logger ?? NullLogger<ScanCoordinator>.Instance;
+        _history = history;
+        _eventSink = eventSink;
     }
 
     public async Task<ScanExecutionResult> QueueAsync(
@@ -28,14 +34,51 @@ public sealed class ScanCoordinator : IScanCoordinator
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Queuing scan request for {TargetCount} targets", request.Targets.Count);
-        await _gate.WaitAsync(cancellationToken);
+        var started = DateTimeOffset.UtcNow;
         try
         {
-            return await _scanner.ScanAsync(request, progress, cancellationToken);
+            await _gate.WaitAsync(cancellationToken);
+            ScanExecutionResult result;
+            try
+            {
+                result = await _scanner.ScanAsync(request, progress, cancellationToken);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+            await RecordAsync(new ScanReport(started, DateTimeOffset.UtcNow, request.Origin, request.Targets,
+                result.Verdict, result.Backend, result.Statistics, result.Detections, result.Errors));
+            return result;
         }
-        finally
+        catch (Exception ex)
         {
-            _gate.Release();
+            var cancelled = ex is OperationCanceledException;
+            await RecordAsync(new ScanReport(started, DateTimeOffset.UtcNow, request.Origin, request.Targets,
+                cancelled ? ScanVerdict.Cancelled : ScanVerdict.Error, null, null, [],
+                cancelled ? [] : [ex.Message]));
+            throw;
+        }
+    }
+
+    private async Task RecordAsync(ScanReport report)
+    {
+        try
+        {
+            if (_history != null) await _history.LogScanReportAsync(report);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not save scan report");
+        }
+        try
+        {
+            if (_eventSink != null && (report.Verdict == ScanVerdict.Infected || report.Detections.Count > 0))
+                await _eventSink.WriteAsync(report);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not write the detection to the system event log");
         }
     }
 }
@@ -99,25 +142,28 @@ public sealed class ClamAvScanner : IClamAvScanner
         }
 
         _logger.LogInformation("Starting scan with backend {BackendKind}", selectedBackend.Kind);
-        var result = await selectedBackend.ScanAsync(request, progress, cancellationToken);
+        var useVault = request.MoveToQuarantine && _quarantineService != null;
+        var result = await selectedBackend.ScanAsync(useVault ? request with { MoveToQuarantine = false } : request,
+            progress, cancellationToken);
 
-        // If quarantine was requested and backend is daemon/streaming (which doesn't move files directly), perform safe quarantine
-        if (request.MoveToQuarantine && _quarantineService != null && result.Detections.Count > 0 && selectedBackend.Kind == ScanBackendKind.ClamD)
+        // All automatic moves go through the vault so files can be found, restored and expired.
+        if (useVault && result.Detections.Count > 0)
         {
-            foreach (var threat in result.Detections)
+            var errors = result.Errors.ToList();
+            foreach (var threat in result.Detections.DistinctBy(item => item.FilePath))
             {
                 try
                 {
-                    if (File.Exists(threat.FilePath))
-                    {
-                        await _quarantineService.QuarantineFileAsync(threat.FilePath, threat.ThreatName, "Quarantined after ClamD detection", cancellationToken);
-                    }
+                    await _quarantineService!.QuarantineFileAsync(threat.FilePath, threat.ThreatName,
+                        "Quarantined after automatic detection", cancellationToken);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _logger.LogError(ex, "Failed to quarantine infected file: {FilePath}", threat.FilePath);
+                    errors.Add($"Could not quarantine '{threat.FilePath}': {ex.Message}");
                 }
             }
+            result = result with { Errors = errors };
         }
 
         return result;

@@ -116,6 +116,7 @@ public sealed record HistoryEvent
     public DateTime Timestamp { get; init; } = DateTime.UtcNow;
     public required string EventType { get; init; }
     public required string Details { get; init; }
+    public ScanReport? Report { get; init; }
 }
 
 public sealed record QuarantineItem
@@ -137,6 +138,12 @@ public sealed class ApplicationSettings
     public string? CustomClamAvPath { get; set; }
     public string? CustomDatabaseDirectory { get; set; }
     public bool AutoUpdateDefinitions { get; set; }
+    public bool UpdateDefinitionsEveryTwoDays { get; set; }
+    public bool UpdateDefinitionsBeforeScheduledScan { get; set; }
+    public int HistoryRetentionDays { get; set; }
+    public int QuarantineRetentionDays { get; set; }
+    public bool WriteThreatsToWindowsEventLog { get; set; }
+    public string? ProxyUrl { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool StartOnLogin { get; set; }
     public bool MoveToQuarantine { get; set; }

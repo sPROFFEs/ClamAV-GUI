@@ -88,7 +88,8 @@ public interface IClamAvUpdater
 {
     Task<UpdateResult> UpdateDefinitionsAsync(
         string? configFilePath = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool unattended = false);
 }
 
 public interface IManagedDaemonProcess : IAsyncDisposable
@@ -133,6 +134,8 @@ public interface IHistoryService
 {
     Task<IReadOnlyList<HistoryEvent>> LoadHistoryAsync(CancellationToken cancellationToken = default);
     Task LogEventAsync(string eventType, string details, CancellationToken cancellationToken = default);
+    Task LogScanReportAsync(ScanReport report, CancellationToken cancellationToken = default);
+    Task PruneBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default);
     Task DeleteHistoryEventAsync(Guid eventId, CancellationToken cancellationToken = default);
     Task ClearHistoryAsync(CancellationToken cancellationToken = default);
     Task ExportAsJsonAsync(string outputPath, CancellationToken cancellationToken = default);
@@ -146,6 +149,12 @@ public interface IQuarantineService
     Task RestoreItemAsync(Guid id, string? targetPath = null, CancellationToken cancellationToken = default);
     Task DeleteItemAsync(Guid id, CancellationToken cancellationToken = default);
     Task ClearMissingFilesAsync(CancellationToken cancellationToken = default);
+    Task PruneBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default);
+}
+
+public interface IThreatEventSink
+{
+    Task WriteAsync(ScanReport report, CancellationToken cancellationToken = default);
 }
 
 public interface ISettingsService

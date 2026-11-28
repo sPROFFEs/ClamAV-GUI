@@ -35,13 +35,14 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        var serviceCollection = new ServiceCollection();
-        ConfigureServices(serviceCollection);
-        Services = serviceCollection.BuildServiceProvider();
+        Services = BuildServices();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var mainVm = Services.GetRequiredService<MainViewModel>();
+            var maintenance = Services.GetRequiredService<ApplicationMaintenance>();
+            var lifetime = new CancellationTokenSource();
+            desktop.Exit += (_, _) => lifetime.Cancel();
             desktop.MainWindow = new MainWindow
             {
                 DataContext = mainVm
@@ -51,19 +52,46 @@ public partial class App : Application
             {
                 await mainVm.InitializeAsync();
 
-                if (desktop.Args != null && desktop.Args.Length > 1 &&
-                    (string.Equals(desktop.Args[0], "-scan", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(desktop.Args[0], "--scan", StringComparison.OrdinalIgnoreCase)))
+                var args = desktop.Args ?? [];
+                var scheduled = args.Length > 1 && args[0] == "--scheduled-scan";
+                var scanRequested = args.Length > 1 && (scheduled || args[0].Equals("-scan", StringComparison.OrdinalIgnoreCase) ||
+                    args[0].Equals("--scan", StringComparison.OrdinalIgnoreCase));
+                if (scanRequested && !scheduled && OperatingSystem.IsWindows())
                 {
-                    var targetPath = desktop.Args[1];
-                    mainVm.SelectedTabIndex = 1;
-                    var isDir = Directory.Exists(targetPath);
-                    await mainVm.Scan.StartScanAsync(targetPath, isDir ? ScanTargetType.Directory : ScanTargetType.File);
+                    // Tasks created by older versions use --scan for the configured schedule.
+                    var settings = await Services.GetRequiredService<ISettingsService>().LoadSettingsAsync(lifetime.Token);
+                    scheduled = settings.IsScheduledScanEnabled &&
+                        string.Equals(settings.ScheduledScanPath, args[1], StringComparison.OrdinalIgnoreCase);
                 }
+                _ = maintenance.RunPeriodicAsync(lifetime.Token);
+
+                try
+                {
+                    if (!scanRequested)
+                    {
+                        await maintenance.RunStartupAsync(false, lifetime.Token);
+                        return;
+                    }
+                    var targetPath = args[1];
+                    mainVm.SelectedTabIndex = 1;
+                    if (scheduled) await maintenance.RunStartupAsync(true, lifetime.Token);
+                    else _ = maintenance.RunStartupAsync(false, lifetime.Token);
+                    var isDir = Directory.Exists(targetPath);
+                    await mainVm.Scan.StartScanAsync(targetPath, isDir ? ScanTargetType.Directory : ScanTargetType.File,
+                        scheduled ? ScanOrigin.Scheduled : ScanOrigin.OnDemand);
+                }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
             };
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static ServiceProvider BuildServices()
+    {
+        var services = new ServiceCollection();
+        ConfigureServices(services);
+        return services.BuildServiceProvider();
     }
 
     private static void ConfigureServices(IServiceCollection services)
@@ -82,6 +110,9 @@ public partial class App : Application
             services.AddSingleton<IClamAvBinaryLocator, WindowsClamAvBinaryLocator>();
             services.AddSingleton<IStartupService, WindowsStartupService>();
             services.AddSingleton<ISchedulerService, WindowsSchedulerService>();
+            services.AddSingleton<ISignatureUpdateScheduler, WindowsSchedulerService>();
+            services.AddSingleton<IWindowsEventLogSetup, WindowsThreatEventLog>();
+            services.AddSingleton<IThreatEventSink, WindowsThreatEventLog>();
             services.AddSingleton<IClamAvInstallerService, WindowsClamAvInstallerService>();
         }
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -105,6 +136,9 @@ public partial class App : Application
         services.AddSingleton<IFileDialogService, AvaloniaFileDialogService>();
         services.AddSingleton<INotificationService, AvaloniaNotificationService>();
         services.AddSingleton<ITrayService, AvaloniaTrayService>();
+        services.AddSingleton<ProxyNetwork>();
+        services.AddSingleton<FreshClamProcess>();
+        services.AddSingleton<ApplicationMaintenance>();
 
         // Core data storage services
         services.AddSingleton<ISettingsService>(sp =>
@@ -217,13 +251,15 @@ public partial class App : Application
             var parser = sp.GetRequiredService<IClamAvOutputParser>();
             var locator = sp.GetRequiredService<IClamAvBinaryLocator>();
             var settings = sp.GetRequiredService<ISettingsService>();
+            var freshclam = sp.GetRequiredService<FreshClamProcess>();
             return new ClamAvUpdater(runner, parser, async () =>
             {
                 var s = await settings.LoadSettingsAsync();
                 return await locator.FindInstallationAsync(s);
             }, systemUpdate: OperatingSystem.IsLinux()
-                ? (installation, token) => LinuxFreshClamService.TryUpdateAsync(runner, installation, token)
-                : null);
+                ? async (installation, unattended, token) => await LinuxFreshClamService.TryUpdateAsync(runner, installation, token,
+                    unattended, !string.IsNullOrWhiteSpace((await settings.LoadSettingsAsync(token)).ProxyUrl))
+                : null, runFreshClam: freshclam.RunAsync);
         });
 
         services.AddSingleton<IDiagnosticsService, DiagnosticsService>();

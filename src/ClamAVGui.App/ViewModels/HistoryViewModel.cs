@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Platform.Interfaces;
@@ -13,6 +15,11 @@ public sealed partial class HistoryViewModel : ViewModelBase
     private readonly IFileDialogService _fileDialogService;
     private readonly INotificationService _notificationService;
     private List<HistoryEvent> _allEvents = new();
+    private static readonly JsonSerializerOptions ReportJson = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     [ObservableProperty]
     private string _filterText = string.Empty;
@@ -56,6 +63,24 @@ public sealed partial class HistoryViewModel : ViewModelBase
         await _historyService.ClearHistoryAsync();
         _allEvents.Clear();
         Events.Clear();
+    }
+
+    [RelayCommand]
+    public async Task ExportReportAsync(HistoryEvent? item)
+    {
+        if (item?.Report is not { } report) return;
+        try
+        {
+            var path = await _fileDialogService.SaveFileAsync("Export scan report",
+                $"ClamAV_Scan_{report.FinishedAt:yyyyMMdd_HHmmss}.json");
+            if (string.IsNullOrWhiteSpace(path)) return;
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report, ReportJson));
+            await _notificationService.ShowAsync("Scan report", "Report exported to JSON.");
+        }
+        catch (Exception ex)
+        {
+            await _notificationService.ShowAsync("Report export failed", ex.Message, NotificationSeverity.Error);
+        }
     }
 
     [RelayCommand]

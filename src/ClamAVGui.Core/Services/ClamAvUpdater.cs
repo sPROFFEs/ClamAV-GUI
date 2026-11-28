@@ -11,7 +11,8 @@ public sealed class ClamAvUpdater : IClamAvUpdater
     private readonly IProcessRunner _processRunner;
     private readonly IClamAvOutputParser _outputParser;
     private readonly Func<Task<ClamAvInstallation?>> _installationProvider;
-    private readonly Func<ClamAvInstallation, CancellationToken, Task<UpdateResult?>>? _systemUpdate;
+    private readonly Func<ClamAvInstallation, bool, CancellationToken, Task<UpdateResult?>>? _systemUpdate;
+    private readonly Func<ProcessRequest, CancellationToken, Task<ProcessResult>> _runFreshClam;
     private readonly SemaphoreSlim _updateLock = new(1, 1);
     private readonly ILogger<ClamAvUpdater> _logger;
 
@@ -20,18 +21,21 @@ public sealed class ClamAvUpdater : IClamAvUpdater
         IClamAvOutputParser outputParser,
         Func<Task<ClamAvInstallation?>> installationProvider,
         ILogger<ClamAvUpdater>? logger = null,
-        Func<ClamAvInstallation, CancellationToken, Task<UpdateResult?>>? systemUpdate = null)
+        Func<ClamAvInstallation, bool, CancellationToken, Task<UpdateResult?>>? systemUpdate = null,
+        Func<ProcessRequest, CancellationToken, Task<ProcessResult>>? runFreshClam = null)
     {
         _processRunner = processRunner;
         _outputParser = outputParser;
         _installationProvider = installationProvider;
         _systemUpdate = systemUpdate;
+        _runFreshClam = runFreshClam ?? ((request, token) => _processRunner.RunAsync(request, cancellationToken: token));
         _logger = logger ?? NullLogger<ClamAvUpdater>.Instance;
     }
 
     public async Task<UpdateResult> UpdateDefinitionsAsync(
         string? configFilePath = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool unattended = false)
     {
         if (!await _updateLock.WaitAsync(0, cancellationToken))
         {
@@ -58,7 +62,7 @@ public sealed class ClamAvUpdater : IClamAvUpdater
 
             if (configFilePath == null && _systemUpdate != null)
             {
-                var systemResult = await _systemUpdate(installation, cancellationToken);
+                var systemResult = await _systemUpdate(installation, unattended, cancellationToken);
                 if (systemResult != null) return systemResult;
             }
 
@@ -79,7 +83,7 @@ public sealed class ClamAvUpdater : IClamAvUpdater
             };
 
             _logger.LogInformation("Starting freshclam definitions update...");
-            var processResult = await _processRunner.RunAsync(request, cancellationToken: cancellationToken);
+            var processResult = await _runFreshClam(request, cancellationToken);
 
             return _outputParser.ParseUpdateOutput(
                 processResult.StandardOutput,

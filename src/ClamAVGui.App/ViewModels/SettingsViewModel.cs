@@ -4,10 +4,13 @@ using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Core.Services;
 using ClamAVGui.Platform.Interfaces;
+using ClamAVGui.Platform.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace ClamAVGui.App.ViewModels;
+
+public sealed record RetentionPeriod(int Days, string Label);
 
 public sealed partial class SettingsViewModel : ViewModelBase
 {
@@ -20,6 +23,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IAppUpdateService _appUpdateService;
     private readonly IProcessRunner _processRunner;
     private readonly IClamAvDaemon _daemon;
+    private readonly IWindowsEventLogSetup? _eventLogSetup;
+    private readonly ISignatureUpdateScheduler? _updateScheduler;
     private IVersionedClamAvInstallerService? VersionedInstaller => _installerService as IVersionedClamAvInstallerService;
 
     [ObservableProperty]
@@ -33,6 +38,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _autoUpdateDefinitions;
+
+    [ObservableProperty] private bool _updateDefinitionsEveryTwoDays;
+    [ObservableProperty] private bool _updateDefinitionsBeforeScheduledScan;
+    [ObservableProperty] private bool _writeThreatsToWindowsEventLog;
+    [ObservableProperty] private string _proxyUrl = string.Empty;
+    [ObservableProperty] private RetentionPeriod? _historyRetention;
+    [ObservableProperty] private RetentionPeriod? _quarantineRetention;
+
+    public bool SupportsWindowsEventLog => _eventLogSetup != null;
+    public bool SupportsScheduledScanUpdates => _updateScheduler != null;
+    public IReadOnlyList<RetentionPeriod> RetentionPeriods { get; } =
+    [
+        new(0, "Keep everything"), new(3, "3 days"), new(7, "1 week"), new(14, "2 weeks"),
+        new(30, "30 days"), new(90, "90 days")
+    ];
 
     [ObservableProperty]
     private bool _minimizeToTray;
@@ -164,7 +184,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IClamAvInstallerService installerService,
         IAppUpdateService appUpdateService,
         IProcessRunner processRunner,
-        IClamAvDaemon daemon)
+        IClamAvDaemon daemon,
+        IWindowsEventLogSetup? eventLogSetup = null,
+        ISignatureUpdateScheduler? updateScheduler = null)
     {
         _settingsService = settingsService;
         _binaryLocator = binaryLocator;
@@ -175,6 +197,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _appUpdateService = appUpdateService;
         _processRunner = processRunner;
         _daemon = daemon;
+        _eventLogSetup = eventLogSetup;
+        _updateScheduler = updateScheduler;
     }
 
     [RelayCommand]
@@ -185,6 +209,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
         CustomDatabaseDirectory = s.CustomDatabaseDirectory ?? string.Empty;
         CustomQuarantinePath = s.CustomQuarantinePath ?? string.Empty;
         AutoUpdateDefinitions = s.AutoUpdateDefinitions;
+        UpdateDefinitionsEveryTwoDays = s.UpdateDefinitionsEveryTwoDays;
+        UpdateDefinitionsBeforeScheduledScan = s.UpdateDefinitionsBeforeScheduledScan;
+        WriteThreatsToWindowsEventLog = s.WriteThreatsToWindowsEventLog;
+        ProxyUrl = s.ProxyUrl ?? string.Empty;
+        HistoryRetention = RetentionPeriods.FirstOrDefault(period => period.Days == s.HistoryRetentionDays) ?? RetentionPeriods[0];
+        QuarantineRetention = RetentionPeriods.FirstOrDefault(period => period.Days == s.QuarantineRetentionDays) ?? RetentionPeriods[0];
         MinimizeToTray = s.MinimizeToTray;
         MoveToQuarantine = s.MoveToQuarantine;
         HeuristicAlerts = s.HeuristicAlerts;
@@ -498,10 +528,35 @@ public sealed partial class SettingsViewModel : ViewModelBase
             return;
         }
 
+        try
+        {
+            s.ProxyUrl = ProxyNetwork.Parse(ProxyUrl)?.AbsoluteUri;
+            if (WriteThreatsToWindowsEventLog && !s.WriteThreatsToWindowsEventLog && _eventLogSetup != null)
+            {
+                await _eventLogSetup.EnableAsync();
+            }
+            if (_updateScheduler != null && s.UpdateDefinitionsEveryTwoDays != UpdateDefinitionsEveryTwoDays)
+            {
+                await _updateScheduler.SetEveryTwoDaysAsync(UpdateDefinitionsEveryTwoDays);
+            }
+        }
+        catch (Exception ex)
+        {
+            WriteThreatsToWindowsEventLog = s.WriteThreatsToWindowsEventLog;
+            StatusMessage = $"Could not save settings. {ex.Message}";
+            await _notificationService.ShowAsync("Settings", StatusMessage, NotificationSeverity.Warning);
+            return;
+        }
+
         s.CustomClamAvPath = string.IsNullOrWhiteSpace(CustomClamAvPath) ? null : CustomClamAvPath.Trim();
         s.CustomDatabaseDirectory = databaseDirectory.Length == 0 ? null : databaseDirectory;
         s.CustomQuarantinePath = string.IsNullOrWhiteSpace(CustomQuarantinePath) ? null : CustomQuarantinePath;
         s.AutoUpdateDefinitions = AutoUpdateDefinitions;
+        s.UpdateDefinitionsEveryTwoDays = UpdateDefinitionsEveryTwoDays;
+        s.UpdateDefinitionsBeforeScheduledScan = UpdateDefinitionsBeforeScheduledScan;
+        s.WriteThreatsToWindowsEventLog = WriteThreatsToWindowsEventLog;
+        s.HistoryRetentionDays = HistoryRetention?.Days ?? 0;
+        s.QuarantineRetentionDays = QuarantineRetention?.Days ?? 0;
         s.MinimizeToTray = MinimizeToTray;
         s.MoveToQuarantine = MoveToQuarantine;
         s.HeuristicAlerts = HeuristicAlerts;

@@ -73,9 +73,17 @@ public sealed record ScanProgress
 
 public sealed record ScanRequest
 {
+    public ScanOrigin Origin { get; init; }
     public IReadOnlyList<ScanTarget> Targets { get; init; } = Array.Empty<ScanTarget>();
     public ScanProfile Profile { get; init; } = new();
     public bool MoveToQuarantine { get; init; }
     public string? QuarantineDirectory { get; init; }
     public ScanBackendKind? PreferredBackend { get; init; }
 }
+
+public enum ScanOrigin { OnDemand, Scheduled, Monitoring }
+
+public sealed record ScanReport(
+    DateTimeOffset StartedAt, DateTimeOffset FinishedAt, ScanOrigin Origin,
+    IReadOnlyList<ScanTarget> Targets, ScanVerdict Verdict, ScanBackendKind? Backend,
+    ScanStatistics? Statistics, IReadOnlyList<ThreatDetection> Detections, IReadOnlyList<string> Errors);

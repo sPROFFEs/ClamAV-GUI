@@ -17,23 +17,35 @@ if (-not [System.Environment]::Is64BitOperatingSystem) {
 }
 $Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
 
-# 2. Determine Download URL
-Write-Host "Fetching latest release information..." -ForegroundColor Gray
-$ReleaseInfo = Invoke-RestMethod -Uri "$GitHubApi`?per_page=20" -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "ClamAV-GUI-Installer" } -TimeoutSec 30
-$Asset = $ReleaseInfo | ForEach-Object { $_.assets } | Where-Object { $_.name -match "-$Arch\.zip$" } | Select-Object -First 1
-if (-not $Asset) {
-    throw "No published release package was found for $Arch."
-}
-$DownloadUrl = $Asset.browser_download_url
-
-Write-Host "Downloading ClamAV GUI from: $DownloadUrl" -ForegroundColor Gray
 $TempZip = Join-Path $env:TEMP "ClamAV-GUI-$Arch-$([guid]::NewGuid().ToString('N')).zip"
-
-try {
-    (New-Object System.Net.WebClient).DownloadFile($DownloadUrl, $TempZip)
+$LocalPackage = $env:CLAMAV_GUI_PACKAGE
+if ($LocalPackage) {
+    Copy-Item -LiteralPath $LocalPackage -Destination $TempZip
 }
-catch {
-    Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempZip -UseBasicParsing
+else {
+    # 2. Determine Download URL
+    Write-Host "Fetching latest release information..." -ForegroundColor Gray
+    $ReleaseInfo = Invoke-RestMethod -Uri "$GitHubApi`?per_page=20" -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "ClamAV-GUI-Installer" } -TimeoutSec 30
+    $Asset = $ReleaseInfo | ForEach-Object { $_.assets } | Where-Object { $_.name -match "-$Arch\.zip$" } | Select-Object -First 1
+    if (-not $Asset) {
+        throw "No published release package was found for $Arch."
+    }
+    $DownloadUrl = $Asset.browser_download_url
+
+    Write-Host "Downloading ClamAV GUI from: $DownloadUrl" -ForegroundColor Gray
+
+    try {
+        (New-Object System.Net.WebClient).DownloadFile($DownloadUrl, $TempZip)
+    }
+    catch {
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempZip -UseBasicParsing
+    }
+}
+
+if ($LocalPackage -and $env:CLAMAV_GUI_UPDATE_PID -match '^[0-9]+$') {
+    if (Get-Process -Id ([int]$env:CLAMAV_GUI_UPDATE_PID) -ErrorAction SilentlyContinue) {
+        Wait-Process -Id ([int]$env:CLAMAV_GUI_UPDATE_PID) -Timeout 30
+    }
 }
 
 # 3. Extract to LocalAppData
@@ -104,3 +116,14 @@ catch {
 
 Write-Host "`nClamAV GUI has been successfully installed!" -ForegroundColor Green
 Write-Host "Launch it from the Start Menu or run: $ExePath"
+
+if ($LocalPackage -and $env:CLAMAV_GUI_UPDATE_PID) {
+    $UpdateDirectory = Split-Path -Parent $PSCommandPath
+    if ((Split-Path -Leaf $UpdateDirectory) -like 'clamav-gui-update-*' -and
+        (Split-Path -Parent $LocalPackage) -eq $UpdateDirectory) {
+        Remove-Item -LiteralPath $LocalPackage, $PSCommandPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $UpdateDirectory -ErrorAction SilentlyContinue
+    }
+    Remove-Item Env:CLAMAV_GUI_PACKAGE, Env:CLAMAV_GUI_UPDATE_PID
+    Start-Process -FilePath $ExePath
+}

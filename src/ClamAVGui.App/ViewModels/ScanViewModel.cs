@@ -158,7 +158,7 @@ public sealed partial class ScanViewModel : ViewModelBase
         }
     }
 
-    public async Task StartScanAsync(string targetPath, ScanTargetType targetType)
+    public async Task StartScanAsync(string targetPath, ScanTargetType targetType, ScanOrigin origin = ScanOrigin.OnDemand)
     {
         if (IsScanning || string.IsNullOrWhiteSpace(targetPath)) return;
 
@@ -185,6 +185,7 @@ public sealed partial class ScanViewModel : ViewModelBase
 
         var request = new ScanRequest
         {
+            Origin = origin,
             Targets = new[] { new ScanTarget { Path = targetPath, Type = targetType } },
             Profile = profile,
             MoveToQuarantine = MoveToQuarantine || settings.MoveToQuarantine,
@@ -229,7 +230,6 @@ public sealed partial class ScanViewModel : ViewModelBase
                 ScanVerdictText += $" {string.Join(" ", result.Errors.Take(3))}";
             }
 
-            await _historyService.LogEventAsync("Scan", $"Scan completed for {targetPath}. Verdict: {result.Verdict}. Threats: {result.Detections.Count}.");
             if (result.Verdict == ScanVerdict.Infected)
             {
                 await _notificationService.ShowAsync("Threat Detected!", $"Found {result.Detections.Count} threat(s) during scan.", NotificationSeverity.ThreatDetected);
@@ -242,12 +242,10 @@ public sealed partial class ScanViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
             ScanVerdictText = "Scan Cancelled.";
-            await _historyService.LogEventAsync("Scan", $"Scan cancelled for: {targetPath}");
         }
         catch (Exception ex)
         {
             ScanVerdictText = $"Scan failed: {ex.Message}";
-            await _historyService.LogEventAsync("Scan", $"Scan error for {targetPath}: {ex.Message}");
         }
         finally
         {

@@ -47,23 +47,6 @@ case "${ARCH}" in
         ;;
 esac
 
-# 3. Find latest release asset URL
-echo -e "Detecting latest release for ${BOLD}${OS_TAG}-${ARCH_TAG}${RESET}..."
-
-RELEASE_JSON=$(curl -sSL --retry 3 --connect-timeout 15 --max-time 60 \
-    -H "User-Agent: ClamAV-GUI-Installer" \
-    -H "Accept: application/vnd.github+json" \
-    "${GITHUB_API}?per_page=20" 2>/dev/null || true)
-
-DOWNLOAD_URL=$(echo "${RELEASE_JSON}" | grep -oE "https://github.com/${REPO}/releases/download/[^\" ]*${OS_TAG}-${ARCH_TAG}\\.tar\\.gz" | head -n 1 || true)
-
-if [ -z "${DOWNLOAD_URL}" ]; then
-    echo -e "${RED}No published release was found for ${OS_TAG}-${ARCH_TAG}. Please try again later.${RESET}"
-    exit 1
-fi
-
-echo -e "Downloading from: ${BLUE}${DOWNLOAD_URL}${RESET}"
-
 # 4. Create temporary directory
 TMP_DIR=$(mktemp -d)
 cleanup() {
@@ -73,8 +56,29 @@ trap cleanup EXIT
 
 ARCHIVE_PATH="${TMP_DIR}/clamav-gui.tar.gz"
 STAGING_DIR="${TMP_DIR}/package"
-echo "Downloading release package..."
-curl -fL --retry 3 --connect-timeout 15 --max-time 600 -o "${ARCHIVE_PATH}" "${DOWNLOAD_URL}"
+if [[ -n "${CLAMAV_GUI_PACKAGE:-}" ]]; then
+    cp -- "${CLAMAV_GUI_PACKAGE}" "${ARCHIVE_PATH}"
+else
+    # 3. Find latest release asset URL
+    echo -e "Detecting latest release for ${BOLD}${OS_TAG}-${ARCH_TAG}${RESET}..."
+
+    RELEASE_JSON=$(curl -sSL --retry 3 --connect-timeout 15 --max-time 60 \
+        -H "User-Agent: ClamAV-GUI-Installer" \
+        -H "Accept: application/vnd.github+json" \
+        "${GITHUB_API}?per_page=20" 2>/dev/null || true)
+
+    DOWNLOAD_URL=$(echo "${RELEASE_JSON}" | grep -oE "https://github.com/${REPO}/releases/download/[^\" ]*${OS_TAG}-${ARCH_TAG}\\.tar\\.gz" | head -n 1 || true)
+
+    if [ -z "${DOWNLOAD_URL}" ]; then
+        echo -e "${RED}No published release was found for ${OS_TAG}-${ARCH_TAG}. Please try again later.${RESET}"
+        exit 1
+    fi
+
+    echo -e "Downloading from: ${BLUE}${DOWNLOAD_URL}${RESET}"
+
+    echo "Downloading release package..."
+    curl -fL --retry 3 --connect-timeout 15 --max-time 600 -o "${ARCHIVE_PATH}" "${DOWNLOAD_URL}"
+fi
 
 if ! tar -tzf "${ARCHIVE_PATH}" > "${TMP_DIR}/archive-files.txt"; then
     echo -e "${RED}The downloaded release package is not a valid tar.gz archive.${RESET}"
@@ -87,6 +91,17 @@ fi
 mkdir -p "${STAGING_DIR}"
 tar -xzf "${ARCHIVE_PATH}" -C "${STAGING_DIR}"
 chmod +x "${STAGING_DIR}/ClamAVGui.App"
+
+if [[ -n "${CLAMAV_GUI_PACKAGE:-}" && "${CLAMAV_GUI_UPDATE_PID:-}" =~ ^[0-9]+$ ]]; then
+    for ((attempt=0; attempt<30; attempt++)); do
+        if ! kill -0 "${CLAMAV_GUI_UPDATE_PID}" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    if kill -0 "${CLAMAV_GUI_UPDATE_PID}" 2>/dev/null; then
+        echo "Close ClamAV GUI before applying the update."
+        exit 1
+    fi
+fi
 
 # 5. Determine installation paths
 INSTALL_DIR="${HOME}/.local/share/clamav-gui"
@@ -162,4 +177,15 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
     echo -e "${YELLOW}Note: '${HOME}/.local/bin' is not in your current PATH.${RESET}"
     echo "Add it to your shell config (~/.bashrc or ~/.zshrc):"
     echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
+fi
+
+if [[ -n "${CLAMAV_GUI_PACKAGE:-}" && "${CLAMAV_GUI_UPDATE_PID:-}" =~ ^[0-9]+$ ]]; then
+    UPDATE_DIRECTORY="$(dirname "${BASH_SOURCE[0]}")"
+    if [[ "$(basename "${UPDATE_DIRECTORY}")" == clamav-gui-update-* &&
+          "$(dirname "${CLAMAV_GUI_PACKAGE}")" == "${UPDATE_DIRECTORY}" ]]; then
+        rm -f -- "${CLAMAV_GUI_PACKAGE}" "${BASH_SOURCE[0]}" || true
+        rmdir -- "${UPDATE_DIRECTORY}" || true
+    fi
+    unset CLAMAV_GUI_PACKAGE CLAMAV_GUI_UPDATE_PID
+    "${INSTALL_DIR}/ClamAVGui.App" >/dev/null 2>&1 &
 fi
