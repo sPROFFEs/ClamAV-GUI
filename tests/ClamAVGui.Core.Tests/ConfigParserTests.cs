@@ -15,12 +15,14 @@ public class ConfigParserTests
         var directory = Path.Combine(Path.GetTempPath(), "clamav-config-test-" + Guid.NewGuid().ToString("N"));
         try
         {
+            var database = Directory.CreateDirectory(Path.Combine(directory, "signatures")).FullName;
+            var externalLog = Path.Combine(directory, "system-logs");
             var endpoint = new UnixClamdEndpoint(Path.Combine(directory, "runtime", "clamd.ctl"));
             var installation = new ClamAvInstallation
             {
                 ClamScanPath = "/usr/bin/clamscan",
-                DatabaseDirectory = "/var/lib/clamav",
-                LogDirectory = "/var/log/clamav",
+                DatabaseDirectory = database,
+                LogDirectory = externalLog,
                 Version = "test",
                 Source = ClamAvInstallationSource.System
             };
@@ -31,7 +33,9 @@ public class ConfigParserTests
             var text = await File.ReadAllTextAsync(path);
 
             Assert.Equal((byte)'D', bytes[0]);
+            Assert.Contains($"DatabaseDirectory \"{database}\"", text);
             Assert.Contains($"LogFile \"{Path.Combine(directory, "clamd.log")}\"", text);
+            Assert.False(Directory.Exists(externalLog));
             Assert.True(Directory.Exists(Path.Combine(directory, "runtime")));
         }
         finally
