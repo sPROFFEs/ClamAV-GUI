@@ -74,7 +74,7 @@ public sealed class WindowsEngineInstallerTests
     }
 
     [Fact]
-    public async Task OfficialWindowsPackageActivatesAndPreservesExistingDatabase()
+    public async Task OfficialWindowsPackagesCanBeSwitchedOfflineAndPreserveExistingDatabase()
     {
         if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("CLAMAV_GUI_WINDOWS_ENGINE_SMOKE") != "1")
             return;
@@ -92,7 +92,8 @@ public sealed class WindowsEngineInstallerTests
 
             var runner = new ProcessRunner();
             var service = new WindowsClamAvInstallerService(platform, settings, runner);
-            var release = Assert.Single(await service.GetReleasesAsync(), item => item.Channel == ClamAvEngineChannel.LongTermSupport);
+            var releases = await service.GetReleasesAsync();
+            var release = Assert.Single(releases, item => item.Channel == ClamAvEngineChannel.LongTermSupport);
             var progress = new Messages();
             Assert.True(await service.InstallAsync(release.Channel, progress), string.Join(Environment.NewLine, progress.Entries));
             var saved = await settings.LoadSettingsAsync();
@@ -102,6 +103,57 @@ public sealed class WindowsEngineInstallerTests
             Assert.Equal(database, active.DatabaseDirectory);
             Assert.Equal("existing signatures", await File.ReadAllTextAsync(preserved));
             Assert.True(await runner.ReadClamAvVersionAsync(active.ClamScanPath) >= release.Version);
+
+            var ltsDirectory = active.RootDirectory!;
+            foreach (var file in Directory.EnumerateFiles(ltsDirectory))
+            {
+                if (Path.GetExtension(file) is ".dll" or ".exe")
+                    File.Copy(file, Path.Combine(legacyEngine, Path.GetFileName(file)));
+            }
+            Assert.True(await service.InstallAsync(ClamAvEngineChannel.Stable, progress),
+                string.Join(Environment.NewLine, progress.Entries));
+
+            using var offline = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected network request.")));
+            var local = new WindowsClamAvInstallerService(platform, settings, runner, offline);
+            var engines = await local.GetInstalledEnginesAsync();
+            Assert.Equal(3, engines.Count);
+            var lts = Assert.Single(engines, item => item.Directory == ltsDirectory);
+            var legacy = Assert.Single(engines, item => item.IsLegacy);
+            saved = await settings.LoadSettingsAsync();
+            var stable = Assert.Single(engines, item => item.Directory == saved.CustomClamAvPath);
+            Assert.True(stable.Version > lts.Version);
+
+            foreach (var engine in new[] { lts, legacy, stable })
+            {
+                Assert.Equal(engine, await local.ActivateInstalledEngineAsync(engine.Directory));
+                saved = await settings.LoadSettingsAsync();
+                Assert.Equal(engine.Directory, saved.CustomClamAvPath);
+                active = await new WindowsClamAvBinaryLocator(platform).FindInstallationAsync(saved.CustomClamAvPath);
+                Assert.NotNull(active);
+                Assert.Equal(database, active.DatabaseDirectory);
+                Assert.Equal(engine.Version, await runner.ReadClamAvVersionAsync(active.ClamScanPath));
+            }
+            Assert.Equal("existing signatures", await File.ReadAllTextAsync(preserved));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ActivationRejectsFoldersOutsideTheManagedEngineDirectory()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var settings = new Mock<ISettingsService>(MockBehavior.Strict);
+            var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+            var service = new WindowsClamAvInstallerService(PlatformAt(directory.FullName), settings.Object, runner.Object);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.ActivateInstalledEngineAsync(directory.FullName));
+            settings.VerifyNoOtherCalls();
+            runner.VerifyNoOtherCalls();
         }
         finally
         {

@@ -45,7 +45,33 @@
                     <TextBlock Text="ClamAV engine" FontWeight="SemiBold" FontSize="16"/>
                     <StackPanel Spacing="8" IsVisible="{Binding HasEngineVersionSelector}">
                         <SelectableTextBlock Text="{Binding InstalledEngineText}" TextWrapping="Wrap"/>
-                        <TextBlock Text="Engine release" FontWeight="SemiBold"/>
+                        <TextBlock Text="Downloaded engines" FontWeight="SemiBold" Margin="0,6,0,0"/>
+                        <WrapPanel>
+                            <ComboBox ItemsSource="{Binding DownloadedEngines}" SelectedItem="{Binding SelectedDownloadedEngine}"
+                                      IsEnabled="{Binding CanRefreshDownloadedEngines}" PlaceholderText="Choose a downloaded engine"
+                                      AutomationProperties.Name="Downloaded engines" MinWidth="240" Margin="0,0,8,8">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ClamAvLocalEngine">
+                                        <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Directory}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Classes="clamav-secondary" Content="Use this engine" Command="{Binding UseDownloadedEngineCommand}"
+                                    IsEnabled="{Binding CanUseDownloadedEngine}" Margin="0,0,8,8"/>
+                            <Button Classes="clamav-secondary" Content="Refresh list" Command="{Binding RefreshDownloadedEnginesCommand}"
+                                    IsEnabled="{Binding CanRefreshDownloadedEngines}" Margin="0,0,0,8"/>
+                        </WrapPanel>
+                        <SelectableTextBlock Text="{Binding SelectedDownloadedEngine.Directory}" TextWrapping="Wrap" FontSize="12" Opacity="0.75"
+                                             IsVisible="{Binding SelectedDownloadedEngine, Converter={StaticResource NullToBoolConverter}}"/>
+                        <TextBlock Text="{Binding DownloadedEngineWarning}" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource ClamAvWarning}"
+                                   IsVisible="{Binding DownloadedEngineWarning, Converter={StaticResource NullToBoolConverter}}"/>
+                        <TextBlock Text="{Binding DownloadedEngineStatus}" TextWrapping="Wrap" FontSize="12"
+                                   IsVisible="{Binding DownloadedEngineStatus, Converter={StaticResource NullToBoolConverter}}"/>
+                        <TextBlock Text="For a copy you unpacked yourself, set the binary directory below and save settings."
+                                   TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                        <Separator Margin="0,6"/>
+                        <TextBlock Text="Download an engine" FontWeight="SemiBold"/>
                         <WrapPanel>
                             <ComboBox ItemsSource="{Binding EngineReleases}" SelectedItem="{Binding SelectedEngineRelease}"
                                       IsEnabled="{Binding CanCheckEngineVersions}" PlaceholderText="Choose a release"

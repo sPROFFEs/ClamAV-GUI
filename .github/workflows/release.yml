@@ -105,7 +105,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Install and verify the official ClamAV engine
+      - name: Install and switch between official ClamAV engines
         env:
           CLAMAV_GUI_WINDOWS_ENGINE_SMOKE: '1'
         run: >-

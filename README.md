@@ -72,6 +72,8 @@ On-demand scans and the daemon started by the GUI use this folder. Copy new defi
 
 Open **Settings → ClamAV engine** to see the version and path of the active engine. Choose the latest patch of **ClamAV 1.4 LTS** or the latest **stable** release, then select **Install ClamAV engine**. The GUI queries Cisco Talos again before installing, uses the native x64 or ARM64 ZIP, and verifies the published SHA-256. Upgrading the GUI itself leaves the engine version as shown in Settings. Linux and macOS use their package managers for the engine.
 
+To switch between copies the GUI already downloaded, choose one under **Downloaded engines** and select **Use this engine**. This works offline and keeps the managed signature database. For a portable engine you unpacked yourself, set **ClamAV binary directory** and save settings.
+
 ---
 
 ## Manual Download & Building

@@ -124,7 +124,7 @@ public sealed partial class MainViewModel : ViewModelBase
             case 4: Quarantine.LoadCommand.Execute(null); break;
             case 5 when !Daemon.IsBusy: Daemon.RefreshStatusCommand.Execute(null); break;
             case 8: Diagnostics.RefreshReportCommand.Execute(null); break;
-            case 9 when Settings.CanCheckEngineVersions: Settings.CheckEngineVersionsCommand.Execute(null); break;
+            case 9 when Settings.HasEngineVersionSelector: Settings.RefreshEnginePanelCommand.Execute(null); break;
         }
     }
 }

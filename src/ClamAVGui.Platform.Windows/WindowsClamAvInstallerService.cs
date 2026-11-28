@@ -19,6 +19,8 @@ public sealed class WindowsClamAvInstallerService(
     private static readonly HttpClient DefaultHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly string[] RequiredBinaries = ["clamscan.exe", "freshclam.exe", "clamd.exe", "clamdscan.exe"];
     private readonly HttpClient _http = httpClient ?? DefaultHttp;
+    private string EngineDirectory => Path.Combine(platformService.UserDataDirectory, "clamav-engine");
+    private string VersionsDirectory => Path.Combine(EngineDirectory, "versions");
 
     public bool SupportsAutomaticInstallation => RuntimeInformation.OSArchitecture is Architecture.X64 or Architecture.Arm64;
     public string RecommendedCommandOrMethod => "Install a portable package from Cisco Talos. Updating the GUI does not update the engine.";
@@ -30,14 +32,68 @@ public sealed class WindowsClamAvInstallerService(
         return packages.Select(package => package.Release).ToArray();
     }
 
+    public async Task<IReadOnlyList<ClamAvLocalEngine>> GetInstalledEnginesAsync(CancellationToken cancellationToken = default)
+    {
+        var directories = Directory.Exists(VersionsDirectory)
+            ? Directory.GetDirectories(VersionsDirectory).Append(EngineDirectory)
+            : new[] { EngineDirectory };
+        var engines = new List<ClamAvLocalEngine>();
+        foreach (var directory in directories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!File.Exists(Path.Combine(directory, "clamscan.exe"))) continue;
+            try
+            {
+                engines.Add(await ReadInstalledEngineAsync(directory, cancellationToken));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or
+                PlatformNotSupportedException or InvalidOperationException or InvalidDataException or TimeoutException or
+                System.ComponentModel.Win32Exception)
+            {
+                // A deleted, incomplete or incompatible copy cannot be activated.
+            }
+        }
+        return engines.OrderByDescending(engine => engine.Version).ThenBy(engine => engine.Directory).ToArray();
+    }
+
+    public async Task<ClamAvLocalEngine> ActivateInstalledEngineAsync(string directory, CancellationToken cancellationToken = default)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        if (!IsLegacyDirectory(path) &&
+            !string.Equals(Path.GetDirectoryName(path), VersionsDirectory, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Choose an engine from the downloaded engines list.");
+
+        var engine = await ReadInstalledEngineAsync(path, cancellationToken);
+        await SetActiveDirectoryAsync(engine.Directory, cancellationToken);
+        return engine;
+    }
+
+    private async Task<ClamAvLocalEngine> ReadInstalledEngineAsync(string directory, CancellationToken cancellationToken)
+    {
+        var scanner = Path.Combine(directory, "clamscan.exe");
+        var machine = ReadMachine(scanner);
+        var architecture = machine switch
+        {
+            Machine.Arm64 when RuntimeInformation.OSArchitecture == Architecture.Arm64 => "ARM64",
+            // Windows on ARM can run the x64 package installed by earlier GUI versions.
+            Machine.Amd64 when SupportsAutomaticInstallation => "x64",
+            _ => throw new PlatformNotSupportedException("This downloaded engine is not compatible with this Windows architecture.")
+        };
+        ValidateBinaries(directory, machine);
+        var version = await processRunner.ReadClamAvVersionAsync(scanner, cancellationToken);
+        return new ClamAvLocalEngine(directory, version, architecture, IsLegacyDirectory(directory));
+    }
+
+    private bool IsLegacyDirectory(string directory) =>
+        string.Equals(directory, EngineDirectory, StringComparison.OrdinalIgnoreCase);
+
     public Task<bool> InstallAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
         InstallAsync(ClamAvEngineChannel.LongTermSupport, progress, cancellationToken);
 
     public async Task<bool> InstallAsync(ClamAvEngineChannel channel, IProgress<string>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var engineDirectory = Path.Combine(platformService.UserDataDirectory, "clamav-engine");
-        var stagingDirectory = Path.Combine(engineDirectory, $".install-{Guid.NewGuid():N}");
+        var stagingDirectory = Path.Combine(EngineDirectory, $".install-{Guid.NewGuid():N}");
         string? installedDirectory = null;
         var activated = false;
 
@@ -66,24 +122,17 @@ public sealed class WindowsClamAvInstallerService(
             var scanner = Directory.GetFiles(extractDirectory, "clamscan.exe", SearchOption.AllDirectories).Single();
             var binDirectory = Path.GetDirectoryName(scanner)!;
             var machine = architecture == Architecture.Arm64 ? Machine.Arm64 : Machine.Amd64;
-            foreach (var name in RequiredBinaries)
-            {
-                using var exe = File.OpenRead(Path.Combine(binDirectory, name));
-                using var pe = new PEReader(exe);
-                if (pe.PEHeaders.PEHeader == null || pe.PEHeaders.CoffHeader.Machine != machine)
-                    throw new InvalidDataException($"{name} does not match the selected {package.Release.Architecture} package.");
-            }
+            ValidateBinaries(binDirectory, machine);
 
             var actualVersion = await processRunner.ReadClamAvVersionAsync(scanner, token);
             if (actualVersion != package.Release.Version)
                 throw new InvalidDataException($"clamscan reported {actualVersion}, expected {package.Release.Version}.");
 
             // The installation used by earlier GUI releases already stores its signatures here.
-            var database = Path.Combine(engineDirectory, "database");
+            var database = Path.Combine(EngineDirectory, "database");
             Directory.CreateDirectory(database);
-            var versionsDirectory = Path.Combine(engineDirectory, "versions");
-            Directory.CreateDirectory(versionsDirectory);
-            installedDirectory = Path.Combine(versionsDirectory,
+            Directory.CreateDirectory(VersionsDirectory);
+            installedDirectory = Path.Combine(VersionsDirectory,
                 $"{package.Release.Version}-{package.Release.Architecture}-{Guid.NewGuid():N}");
 
             await File.WriteAllLinesAsync(Path.Combine(binDirectory, "freshclam.conf"),
@@ -94,9 +143,7 @@ public sealed class WindowsClamAvInstallerService(
                  "TCPSocket 3310", "TCPAddr 127.0.0.1", "LogTime yes"], token);
 
             Directory.Move(binDirectory, installedDirectory);
-            var settings = await settingsService.LoadSettingsAsync(token);
-            settings.CustomClamAvPath = installedDirectory;
-            await settingsService.SaveSettingsAsync(settings, token);
+            await SetActiveDirectoryAsync(installedDirectory, token);
             activated = true;
             progress?.Report($"{package.Release.Label} installed. Run a signature update if the database is empty.");
             return true;
@@ -115,6 +162,31 @@ public sealed class WindowsClamAvInstallerService(
             DeleteDirectory(stagingDirectory);
             if (!activated && installedDirectory != null) DeleteDirectory(installedDirectory);
         }
+    }
+
+    private async Task SetActiveDirectoryAsync(string directory, CancellationToken cancellationToken)
+    {
+        var settings = await settingsService.LoadSettingsAsync(cancellationToken);
+        settings.CustomClamAvPath = directory;
+        await settingsService.SaveSettingsAsync(settings, cancellationToken);
+    }
+
+    private static void ValidateBinaries(string directory, Machine machine)
+    {
+        foreach (var name in RequiredBinaries)
+        {
+            if (ReadMachine(Path.Combine(directory, name)) != machine)
+                throw new InvalidDataException($"{name} has an unexpected processor architecture.");
+        }
+    }
+
+    private static Machine ReadMachine(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        if (pe.PEHeaders.PEHeader == null)
+            throw new BadImageFormatException($"{Path.GetFileName(path)} is not a Windows executable.");
+        return pe.PEHeaders.CoffHeader.Machine;
     }
 
     private async Task DownloadVerifiedAsync(WindowsClamAvReleaseCatalog.Package package,

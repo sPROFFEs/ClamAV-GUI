@@ -13,6 +13,11 @@ public sealed record ClamAvEngineRelease(ClamAvEngineChannel Channel, Version Ve
         : $"ClamAV {Version} stable ({Architecture})";
 }
 
+public sealed record ClamAvLocalEngine(string Directory, Version Version, string Architecture, bool IsLegacy)
+{
+    public string Label => $"ClamAV {Version} ({Architecture}){(IsLegacy ? " · Legacy install" : string.Empty)}";
+}
+
 public abstract record ClamdEndpoint;
 
 public sealed record TcpClamdEndpoint(string Host, int Port) : ClamdEndpoint

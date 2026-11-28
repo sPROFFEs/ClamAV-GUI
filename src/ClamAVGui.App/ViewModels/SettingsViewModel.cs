@@ -59,6 +59,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CanInstallEngine))]
     [NotifyPropertyChangedFor(nameof(CanCheckEngineVersions))]
     [NotifyPropertyChangedFor(nameof(ShowCancelEngineInstall))]
+    [NotifyPropertyChangedFor(nameof(CanUseDownloadedEngine))]
+    [NotifyPropertyChangedFor(nameof(CanRefreshDownloadedEngines))]
     private bool _isInstallingEngine;
 
     [ObservableProperty]
@@ -67,6 +69,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private bool _isCheckingEngineVersions;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DownloadedEngineWarning))]
     private IReadOnlyList<ClamAvEngineRelease> _engineReleases = Array.Empty<ClamAvEngineRelease>();
 
     [ObservableProperty]
@@ -77,6 +80,27 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(EngineUpdateStatus))]
     private Version? _installedEngineVersion;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUseDownloadedEngine))]
+    private string? _activeEngineDirectory;
+
+    [ObservableProperty]
+    private IReadOnlyList<ClamAvLocalEngine> _downloadedEngines = Array.Empty<ClamAvLocalEngine>();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUseDownloadedEngine))]
+    [NotifyPropertyChangedFor(nameof(DownloadedEngineWarning))]
+    private ClamAvLocalEngine? _selectedDownloadedEngine;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUseDownloadedEngine))]
+    [NotifyPropertyChangedFor(nameof(CanRefreshDownloadedEngines))]
+    [NotifyPropertyChangedFor(nameof(CanInstallEngine))]
+    private bool _isManagingDownloadedEngines;
+
+    [ObservableProperty]
+    private string _downloadedEngineStatus = string.Empty;
 
     [ObservableProperty]
     private string _installedEngineText = "Checking active engine…";
@@ -100,7 +124,22 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public bool CanCheckEngineVersions => HasEngineVersionSelector && _installerService.SupportsAutomaticInstallation &&
         !IsCheckingEngineVersions && !IsInstallingEngine;
     public bool CanInstallEngine => _installerService.SupportsAutomaticInstallation &&
-        !IsCheckingEngineVersions && !IsInstallingEngine && (!HasEngineVersionSelector || SelectedEngineRelease != null);
+        !IsCheckingEngineVersions && !IsInstallingEngine && !IsManagingDownloadedEngines &&
+        (!HasEngineVersionSelector || SelectedEngineRelease != null);
+    public bool CanRefreshDownloadedEngines => HasEngineVersionSelector && !IsManagingDownloadedEngines && !IsInstallingEngine;
+    public bool CanUseDownloadedEngine => CanRefreshDownloadedEngines && SelectedDownloadedEngine is { } engine &&
+        !string.Equals(engine.Directory, ActiveEngineDirectory, StringComparison.OrdinalIgnoreCase);
+    public string DownloadedEngineWarning
+    {
+        get
+        {
+            if (SelectedDownloadedEngine is not { } installed) return string.Empty;
+            var patch = EngineReleases.FirstOrDefault(release => release.Version.Major == installed.Version.Major &&
+                release.Version.Minor == installed.Version.Minor && release.Version > installed.Version);
+            if (patch != null) return $"A newer patch, ClamAV {patch.Version}, is available for this release line.";
+            return installed.IsLegacy ? "This copy was installed by an older GUI. Check for engine updates." : string.Empty;
+        }
+    }
     public string EngineUpdateStatus
     {
         get
@@ -201,6 +240,80 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    public async Task RefreshEnginePanelAsync()
+    {
+        await RefreshDownloadedEnginesAsync();
+        await CheckEngineVersionsAsync();
+    }
+
+    [RelayCommand]
+    public async Task RefreshDownloadedEnginesAsync()
+    {
+        if (!CanRefreshDownloadedEngines) return;
+        IsManagingDownloadedEngines = true;
+        try
+        {
+            await LoadDownloadedEnginesAsync();
+        }
+        catch (Exception ex)
+        {
+            DownloadedEngineStatus = $"Could not list downloaded engines. {ex.Message}";
+        }
+        finally
+        {
+            IsManagingDownloadedEngines = false;
+        }
+    }
+
+    private async Task LoadDownloadedEnginesAsync()
+    {
+        if (VersionedInstaller is not { } installer) return;
+        await RefreshInstalledEngineAsync();
+        var selectedPath = SelectedDownloadedEngine?.Directory;
+        DownloadedEngines = await installer.GetInstalledEnginesAsync();
+        SelectedDownloadedEngine = DownloadedEngines.FirstOrDefault(engine =>
+            string.Equals(engine.Directory, selectedPath, StringComparison.OrdinalIgnoreCase))
+            ?? DownloadedEngines.FirstOrDefault(engine =>
+                string.Equals(engine.Directory, ActiveEngineDirectory, StringComparison.OrdinalIgnoreCase))
+            ?? DownloadedEngines.FirstOrDefault();
+        DownloadedEngineStatus = DownloadedEngines.Count == 0 ? "No engines downloaded by this app." : string.Empty;
+    }
+
+    [RelayCommand]
+    public async Task UseDownloadedEngineAsync()
+    {
+        if (!CanUseDownloadedEngine || SelectedDownloadedEngine is not { } selected ||
+            VersionedInstaller is not { } installer) return;
+
+        IsManagingDownloadedEngines = true;
+        try
+        {
+            if (await IsAppDaemonRunningAsync())
+            {
+                DownloadedEngineStatus = "Stop the ClamAV daemon started by this app before switching engines.";
+                return;
+            }
+
+            var engine = await installer.ActivateInstalledEngineAsync(selected.Directory);
+            CustomClamAvPath = engine.Directory;
+            SetActiveEngine(engine.Directory, engine.Version, Path.Combine(engine.Directory, "clamscan.exe"));
+            DownloadedEngineStatus = $"Now using {engine.Label}.";
+            if (EngineSettingsSaved != null) await EngineSettingsSaved();
+        }
+        catch (Exception ex)
+        {
+            DownloadedEngineStatus = $"Could not switch engines. {ex.Message}";
+        }
+        finally
+        {
+            IsManagingDownloadedEngines = false;
+        }
+    }
+
+    private async Task<bool> IsAppDaemonRunningAsync(CancellationToken cancellationToken = default) =>
+        _daemon.CurrentInstance != null && (await _daemon.CheckHealthAsync(cancellationToken)).OwnedByApplication;
+
+    [RelayCommand]
     public async Task CheckEngineVersionsAsync()
     {
         if (!CanCheckEngineVersions || VersionedInstaller is not { } installer) return;
@@ -209,7 +322,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
         try
         {
             EngineInstallStatus = "Checking available engine versions from Cisco Talos…";
-            await RefreshInstalledEngineAsync();
             EngineReleases = await installer.GetReleasesAsync();
             channel ??= InstalledEngineVersion is { } installed && installed >= new Version(1, 5)
                 ? ClamAvEngineChannel.Stable
@@ -234,6 +346,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         var settings = await _settingsService.LoadSettingsAsync();
         var installation = await _binaryLocator.FindInstallationAsync(settings);
+        ActiveEngineDirectory = installation?.RootDirectory;
         InstalledEngineVersion = null;
         if (installation == null)
         {
@@ -243,13 +356,20 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
         try
         {
-            InstalledEngineVersion = await _processRunner.ReadClamAvVersionAsync(installation.ClamScanPath);
-            InstalledEngineText = $"Active engine: ClamAV {InstalledEngineVersion}  ·  {installation.ClamScanPath}";
+            var version = await _processRunner.ReadClamAvVersionAsync(installation.ClamScanPath);
+            SetActiveEngine(installation.RootDirectory, version, installation.ClamScanPath);
         }
         catch (Exception)
         {
             InstalledEngineText = $"Could not read the version of {installation.ClamScanPath}.";
         }
+    }
+
+    private void SetActiveEngine(string? directory, Version version, string scannerPath)
+    {
+        ActiveEngineDirectory = directory;
+        InstalledEngineVersion = version;
+        InstalledEngineText = $"Active engine: ClamAV {version}  ·  {scannerPath}";
     }
 
     [RelayCommand(IncludeCancelCommand = true)]
@@ -267,8 +387,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
         try
         {
-            if (selected != null && _daemon.CurrentInstance != null &&
-                (await _daemon.CheckHealthAsync(cancellationToken)).OwnedByApplication)
+            if (selected != null && await IsAppDaemonRunningAsync(cancellationToken))
             {
                 EngineInstallStatus = "Stop the ClamAV daemon started by this app before switching engines.";
                 return;
@@ -290,7 +409,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
                 if (HasEngineVersionSelector)
                 {
-                    await RefreshInstalledEngineAsync();
+                    await LoadDownloadedEnginesAsync();
                     if (selected != null && InstalledEngineVersion is { } version && version != selected.Version)
                     {
                         var current = selected with { Version = version };
@@ -367,7 +486,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     public async Task SaveSettingsAsync()
     {
-        if (IsInstallingEngine) return;
+        if (IsInstallingEngine || IsManagingDownloadedEngines) return;
         var s = await _settingsService.LoadSettingsAsync();
         var databaseDirectory = CustomDatabaseDirectory.Trim();
         if (databaseDirectory.Length > 0 &&

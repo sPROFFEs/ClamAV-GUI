@@ -164,6 +164,8 @@ public interface IClamAvInstallerService
 public interface IVersionedClamAvInstallerService : IClamAvInstallerService
 {
     Task<IReadOnlyList<ClamAvEngineRelease>> GetReleasesAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ClamAvLocalEngine>> GetInstalledEnginesAsync(CancellationToken cancellationToken = default);
+    Task<ClamAvLocalEngine> ActivateInstalledEngineAsync(string directory, CancellationToken cancellationToken = default);
     Task<bool> InstallAsync(ClamAvEngineChannel channel, IProgress<string>? progress = null,
         CancellationToken cancellationToken = default);
 }
