@@ -167,23 +167,6 @@ public sealed class WindowsSchedulerService : ISchedulerService, ISignatureUpdat
     private const string TaskName = "ClamAV-GUI Daily Scan";
     private const string UpdateTaskName = "ClamAV-GUI Signature Updates";
 
-    public async Task<IReadOnlyList<ScheduledScan>> GetSchedulesAsync(CancellationToken cancellationToken = default)
-    {
-        var configured = await IsScheduledScanConfiguredAsync(cancellationToken);
-        if (!configured) return Array.Empty<ScheduledScan>();
-
-        return new List<ScheduledScan>
-        {
-            new()
-            {
-                Id = TaskName,
-                TargetPath = "Configured Path",
-                TimeOfDay = new TimeSpan(2, 0, 0),
-                IsEnabled = true
-            }
-        };
-    }
-
     public async Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default)
     {
         var res = await RunSchtasksAsync(["/Query", "/TN", TaskName], cancellationToken);
@@ -193,7 +176,7 @@ public sealed class WindowsSchedulerService : ISchedulerService, ISignatureUpdat
     public async Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay, CancellationToken cancellationToken = default)
     {
         var exec = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(exec)) return "Could not determine process path.";
+        if (string.IsNullOrWhiteSpace(exec)) throw new InvalidOperationException("Could not determine process path.");
 
         var formattedTime = $"{timeOfDay.Hours:00}:{timeOfDay.Minutes:00}";
         var target = targetPath.EndsWith('\\') ? targetPath + "\\" : targetPath;
@@ -201,13 +184,15 @@ public sealed class WindowsSchedulerService : ISchedulerService, ISignatureUpdat
 
         var res = await RunSchtasksAsync(["/Create", "/F", "/SC", "DAILY", "/TN", TaskName, "/TR", tr, "/ST", formattedTime],
             cancellationToken);
-        return res.ExitCode == 0 ? $"Scheduled daily scan at {formattedTime}" : $"Failed to schedule scan: {res.Output}";
+        if (res.ExitCode != 0) throw new InvalidOperationException($"Failed to schedule scan. {res.Output}");
+        return $"Scheduled daily scan at {formattedTime}";
     }
 
     public async Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
     {
         var res = await RunSchtasksAsync(["/Delete", "/F", "/TN", TaskName], cancellationToken);
-        return res.ExitCode == 0 ? "Scheduled scan removed." : $"Failed to remove schedule: {res.Output}";
+        if (res.ExitCode != 0) throw new InvalidOperationException($"Failed to remove schedule. {res.Output}");
+        return "Scheduled scan removed.";
     }
 
     public async Task SetEveryTwoDaysAsync(bool enabled, CancellationToken cancellationToken = default)

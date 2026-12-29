@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using ClamAVGui.Core.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,56 +9,75 @@ namespace ClamAVGui.Core.Services;
 public sealed class ManagedDaemonProcess : IManagedDaemonProcess
 {
     private readonly Process _process;
-    private readonly TaskCompletionSource<int> _completionTcs = new();
     private readonly ILogger _logger;
-    private bool _disposed;
+    private readonly object _gate = new();
+    private bool _exited;
 
-    public int ProcessId => _process.Id;
-    public Task<int> Completion => _completionTcs.Task;
+    public int ProcessId { get; }
+    public Task<int> Completion { get; }
+    internal string ExitDetails { get; private set; } = string.Empty;
 
     public ManagedDaemonProcess(Process process, ILogger? logger = null)
     {
         _process = process;
         _logger = logger ?? NullLogger.Instance;
+        ProcessId = process.Id;
+        Completion = ObserveAsync();
+    }
 
-        _process.EnableRaisingEvents = true;
-        _process.Exited += (_, _) =>
+    private async Task<int> ObserveAsync()
+    {
+        // Drain both streams for the lifetime of the daemon, independently of
+        // the startup token. Keep only the tail for startup error messages.
+        var stdout = _process.StartInfo.RedirectStandardOutput ? ReadTailAsync(_process.StandardOutput) : Task.FromResult("");
+        var stderr = _process.StartInfo.RedirectStandardError ? ReadTailAsync(_process.StandardError) : Task.FromResult("");
+        try
         {
-            _completionTcs.TrySetResult(_process.ExitCode);
-            _logger.LogInformation("Managed clamd process {Pid} exited with code {ExitCode}", _process.Id, _process.ExitCode);
-        };
+            await _process.WaitForExitAsync().ConfigureAwait(false);
+            var exitCode = _process.ExitCode;
+            var output = await Task.WhenAll(stderr, stdout).ConfigureAwait(false);
+            ExitDetails = output.FirstOrDefault(line => !string.IsNullOrWhiteSpace(line)) ?? string.Empty;
+            _logger.LogInformation("Managed clamd process {Pid} exited with code {ExitCode}", ProcessId, exitCode);
+            return exitCode;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _exited = true;
+                _process.Dispose();
+            }
+        }
+    }
+
+    private static async Task<string> ReadTailAsync(StreamReader stream)
+    {
+        const int limit = 4096;
+        var tail = new StringBuilder(limit);
+        var buffer = new char[1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+        {
+            tail.Append(buffer, 0, read);
+            if (tail.Length > limit) tail.Remove(0, tail.Length - limit);
+        }
+        return tail.ToString().Trim();
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
-        if (_process.HasExited)
+        lock (_gate)
         {
-            return;
-        }
-
-        try
-        {
-            _process.Kill(entireProcessTree: true);
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(3));
-            await _process.WaitForExitAsync(cts.Token);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Exception while stopping managed clamd process {Pid}", _process.Id);
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (!_disposed)
-        {
-            _disposed = true;
-            if (!_process.HasExited)
+            if (!_exited && !_process.HasExited)
             {
-                await StopAsync();
+                // A socket can have changed owners since the last PING. Only
+                // terminate the foreground process for which we hold a handle.
+                try { _process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (_process.HasExited) { }
             }
-            _process.Dispose();
         }
+        await Completion.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
     }
+
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 }

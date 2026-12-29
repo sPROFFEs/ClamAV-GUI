@@ -20,6 +20,16 @@ def main():
             "CustomDatabaseDirectory": str(db),
             "MoveToQuarantine": True,
         }))
+        # A headless task must report invalid settings without replacing the file.
+        env = dict(os.environ, XDG_DATA_HOME=temp, XDG_CACHE_HOME=temp)
+        settings_path = data / "settings.json"
+        saved = settings_path.read_bytes()
+        settings_path.write_text("{bad")
+        check = subprocess.run(["dotnet", app, "--update-definitions"], cwd=temp, env=env,
+                               capture_output=True, timeout=15)
+        assert check.returncode == 1 and settings_path.read_text() == "{bad", check
+        settings_path.write_bytes(saved)
+        subprocess.run(["dotnet", app, "--update-definitions"], cwd=temp, env=env, check=True, timeout=15)
         fixture = root / "test file ü.txt"
         content = b"ClamAV GUI harmless smoke test fixture"
         fixture.write_bytes(content)
@@ -27,7 +37,6 @@ def main():
         (db / "local.hsb").write_text(f"{digest}:{len(content)}:Local.Gui.Fixture\n")
         clean = root / "clean.txt"
         clean.write_text("ordinary text")
-        env = dict(os.environ, XDG_DATA_HOME=temp, XDG_CACHE_HOME=temp)
         process = subprocess.Popen(["dotnet", app, "--scan", fixture.name, clean.name], cwd=temp, env=env)
         try:
             history = data / "history.json"

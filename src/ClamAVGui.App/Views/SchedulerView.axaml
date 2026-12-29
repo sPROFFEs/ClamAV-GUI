@@ -4,16 +4,25 @@
              x:Class="ClamAVGui.App.Views.SchedulerView"
              x:DataType="vm:SchedulerViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="850" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Automated Scan Scheduler" FontSize="26" FontWeight="Bold"/>
-                <TextBlock Text="Scheduled scans are currently unavailable on this platform." FontSize="13" Opacity="0.8"
-                           IsVisible="{Binding !SupportsScheduling}" TextWrapping="Wrap"/>
+                <TextBlock Text="Windows Task Scheduler launches the app at the selected local time." FontSize="13" Opacity="0.8"
+                           IsVisible="{Binding !UsesInAppTimer}" TextWrapping="Wrap"/>
+                <TextBlock Text="Keep ClamAV GUI running for daily scans. If it was closed at the scheduled time, opening it later that day runs the missed scan once." FontSize="13" Opacity="0.8"
+                           IsVisible="{Binding UsesInAppTimer}" TextWrapping="Wrap"/>
             </StackPanel>
 
-            <!-- Configuration Card -->
-            <Border Classes="clamav-card" IsVisible="{Binding SupportsScheduling}">
+            <Border Classes="clamav-card" IsVisible="{Binding IsRunning}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Daily scan in progress" FontWeight="SemiBold" FontSize="15"/>
+                    <ProgressBar IsIndeterminate="{Binding IsRunning}" Height="4"/>
+                    <Button Classes="clamav-secondary" Content="Cancel this scan" Command="{Binding CancelScanCommand}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="clamav-card" IsEnabled="{Binding !IsBusy}">
                 <StackPanel Spacing="16">
                     <TextBlock Text="Daily Background Scan" FontWeight="SemiBold" FontSize="16"/>
                     <TextBlock Text="Schedule enabled" IsVisible="{Binding IsScheduledScanEnabled}"/>
@@ -40,8 +49,8 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="clamav-card" IsVisible="{Binding StatusMessage, Converter={StaticResource NullToBoolConverter}}">
-                <TextBlock Text="{Binding StatusMessage}" FontWeight="SemiBold" FontSize="13"/>
+            <Border Classes="clamav-card" IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13"/>
             </Border>
         </StackPanel>
     </ScrollViewer>

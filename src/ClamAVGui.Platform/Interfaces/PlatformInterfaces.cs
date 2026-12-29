@@ -20,17 +20,11 @@ public enum NotificationSeverity
     ThreatDetected
 }
 
-public sealed record ScheduledScan
-{
-    public required string Id { get; init; }
-    public required string TargetPath { get; init; }
-    public required TimeSpan TimeOfDay { get; init; }
-    public bool IsEnabled { get; init; } = true;
-    public DateTime? LastRunTime { get; init; }
-}
-
 public sealed record DiagnosticsReport
 {
+    public DateTime CollectedUtc { get; init; } = DateTime.UtcNow;
+    public string? ScannerVersion { get; init; }
+    public string? DatabaseStatus { get; init; }
     public required string ApplicationVersion { get; init; }
     public required string DotNetRuntime { get; init; }
     public required string OperatingSystem { get; init; }
@@ -81,7 +75,7 @@ public interface IStartupService
 
 public interface ISchedulerService
 {
-    Task<IReadOnlyList<ScheduledScan>> GetSchedulesAsync(CancellationToken cancellationToken = default);
+    bool UsesInAppTimer => false;
     Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default);
     Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay, CancellationToken cancellationToken = default);
     Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default);

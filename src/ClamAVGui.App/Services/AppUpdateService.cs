@@ -145,8 +145,12 @@ public sealed class AppUpdateService : IAppUpdateService
             start.ArgumentList.Add(scriptPath);
             start.Environment["CLAMAV_GUI_PACKAGE"] = archive;
             start.Environment["CLAMAV_GUI_UPDATE_PID"] = Environment.ProcessId.ToString();
+            if (Avalonia.Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime
+                { MainWindow: { } window })
+                throw new InvalidOperationException("The desktop window is unavailable.");
             using var installer = Process.Start(start) ?? throw new InvalidOperationException("Could not start the update installer.");
-            Environment.Exit(0);
+            staging = null; // The installer now owns the verified package.
+            window.Close();
             return true;
         }
         catch (Exception ex)

@@ -133,8 +133,21 @@ public sealed record QuarantineItem
     public string Notes { get; init; } = string.Empty;
 }
 
-public sealed class ApplicationSettings
+public sealed record ApplicationSettings
 {
+    internal string? LoadedJson { get; set; }
+
+    // Engine activation writes through immediately. Advance only that field of
+    // the settings form's baseline, preserving its other unsaved edits.
+    public ApplicationSettings WithActivatedEngine(string directory)
+    {
+        var baseline = this with { CustomClamAvPath = directory };
+        baseline.LoadedJson = System.Text.Json.JsonSerializer.Serialize(baseline);
+        return baseline;
+    }
+
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? ExtraSettings { get; set; }
     public int SchemaVersion { get; set; } = 1;
     public string? CustomClamAvPath { get; set; }
     public string? CustomDatabaseDirectory { get; set; }
@@ -159,6 +172,7 @@ public sealed class ApplicationSettings
     public List<string> MonitoringExclusions { get; set; } = new();
     public string? ScheduledScanPath { get; set; }
     public string ScheduledScanTime { get; set; } = "02:00";
+    public DateOnly? LastInAppScanDate { get; set; }
     public bool IsScheduledScanEnabled { get; set; }
 }
 

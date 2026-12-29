@@ -247,39 +247,57 @@ public sealed partial class ScanViewModel : ViewModelBase
         => string.IsNullOrWhiteSpace(targetPath) ? Task.CompletedTask
             : StartScanAsync([new ScanTarget { Path = targetPath, Type = targetType }], origin);
 
-    public async Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
+    public Task ActiveScan { get; private set; } = Task.CompletedTask;
+
+    public Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
     {
-        if (IsScanning || paths.Count == 0) return;
-        var targets = await Task.Run(() => paths
+        if (paths.Count == 0) return Task.CompletedTask;
+        return BeginScanAsync(token => Task.Run<IReadOnlyList<ScanTarget>>(() => paths
             .Select(Path.GetFullPath)
             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
             .Select(path => new ScanTarget
             {
                 Path = path,
                 Type = Directory.Exists(path) ? ScanTargetType.Directory : ScanTargetType.File
-            }).ToArray());
-        await StartScanAsync(targets, origin);
+            }).ToArray(), token),
+            paths.Count == 1 ? paths[0] : $"{paths.Count} targets", origin);
     }
 
-    private async Task StartScanAsync(IReadOnlyList<ScanTarget> targets, ScanOrigin origin = ScanOrigin.OnDemand)
+    private Task StartScanAsync(IReadOnlyList<ScanTarget> targets, ScanOrigin origin = ScanOrigin.OnDemand)
     {
-        if (IsScanning || targets.Count == 0) return;
+        if (targets.Count == 0) return Task.CompletedTask;
+        return BeginScanAsync(_ => Task.FromResult(targets),
+            targets.Count == 1 ? targets[0].Path : $"{targets.Count} targets", origin);
+    }
 
+    private Task BeginScanAsync(Func<CancellationToken, Task<IReadOnlyList<ScanTarget>>> resolveTargets,
+        string label, ScanOrigin origin)
+    {
+        if (IsScanning) return Task.CompletedTask;
         IsScanning = true;
+        _scanCts?.Dispose();
+        _scanCts = new CancellationTokenSource();
+        return ActiveScan = RunScanAsync(resolveTargets, label, origin);
+    }
+
+    private async Task RunScanAsync(Func<CancellationToken, Task<IReadOnlyList<ScanTarget>>> resolveTargets,
+        string label, ScanOrigin origin)
+    {
+        var scanCts = _scanCts!;
         Results = [];
         CurrentSummary = null;
         ScanVerdictText = "Scanning in progress...";
         ScannedFilesCount = 0;
-        CurrentScanningFile = targets.Count == 1 ? targets[0].Path : $"{targets.Count} targets";
-        _scanCts?.Dispose();
-        _scanCts = new CancellationTokenSource();
+        CurrentScanningFile = label;
 
         var progress = new LiveResults();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         timer.Tick += (_, _) => progress.Refresh(this);
         try
         {
-            var settings = await _settingsService.LoadSettingsAsync(_scanCts.Token);
+            var targets = await resolveTargets(scanCts.Token);
+            scanCts.Token.ThrowIfCancellationRequested();
+            var settings = await _settingsService.LoadSettingsAsync(scanCts.Token);
             var request = new ScanRequest
             {
                 Origin = origin,
@@ -296,7 +314,7 @@ public sealed partial class ScanViewModel : ViewModelBase
             };
 
             timer.Start();
-            var result = await _scanCoordinator.QueueAsync(request, progress, _scanCts.Token);
+            var result = await _scanCoordinator.QueueAsync(request, progress, scanCts.Token);
             timer.Stop();
             progress.Refresh(this, result);
             CurrentSummary = result.Statistics;
@@ -331,9 +349,9 @@ public sealed partial class ScanViewModel : ViewModelBase
         finally
         {
             timer.Stop();
+            scanCts.Dispose();
+            if (ReferenceEquals(_scanCts, scanCts)) _scanCts = null;
             IsScanning = false;
-            _scanCts.Dispose();
-            _scanCts = null;
         }
     }
 

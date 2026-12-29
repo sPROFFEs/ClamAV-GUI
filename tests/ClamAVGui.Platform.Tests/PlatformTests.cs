@@ -19,7 +19,7 @@ public class PlatformTests
         Assert.Equal(PlatformKind.Linux, service.Platform);
         Assert.Contains("clamav-gui", service.UserDataDirectory);
         Assert.True(service.Capabilities.SupportsClamScan);
-        Assert.False(service.Capabilities.SupportsScheduling);
+        Assert.True(service.Capabilities.SupportsScheduling);
     }
 
     [Fact]
@@ -123,17 +123,35 @@ public class PlatformTests
         settingsMock.Setup(s => s.LoadSettingsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ApplicationSettings());
 
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(r => r.RunAsync(It.Is<ProcessRequest>(p => p.FileName == "/usr/bin/clamscan"),
+            null, null, It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessResult
+            { ExitCode = 0, StandardOutput = "ClamAV 1.4.7/12345", StandardError = "" });
         var diagnosticsService = new DiagnosticsService(
             platformMock.Object,
             binaryMock.Object,
             daemonMock.Object,
             configMock.Object,
-            settingsMock.Object);
+            settingsMock.Object, runner.Object, Mock.Of<IFileSystemMonitor>());
 
         var report = await diagnosticsService.CollectReportAsync();
         Assert.NotNull(report);
         Assert.Equal("/usr/bin/clamscan", report.ClamScanPath);
         Assert.True(report.DaemonRunning);
+        Assert.Equal("1.4.7", report.ScannerVersion);
+        var shared = diagnosticsService.FormatReport(report with
+        {
+            HealthCheckOutput = ["Failed at /mnt/customer/private/file.txt"],
+            DaemonVersion = "Reply from internal.example",
+            ConfigDirectory = @"D:\Private\Config"
+        });
+        Assert.Contains("1.4.7", shared);
+        Assert.DoesNotContain("/usr/", shared);
+        Assert.DoesNotContain("/run/", shared);
+        Assert.DoesNotContain("/home/", shared);
+        Assert.DoesNotContain("Private", shared);
+        Assert.DoesNotContain("internal.example", shared);
+        Assert.DoesNotContain("customer", shared);
 
         var formatted = diagnosticsService.FormatReport(report, redactSensitivePaths: false);
         Assert.Contains("=== ClamAV GUI Diagnostics Report ===", formatted);

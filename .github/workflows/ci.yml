@@ -13,7 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: win
+          - os: macos-latest
+            platform: osx
 
     steps:
       - name: Checkout repository
@@ -58,43 +64,41 @@ jobs:
       - name: Build Avalonia solution
         run: dotnet build ClamAVGui.sln --configuration Release
 
+      - name: Install Linux test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clamav clamav-daemon xvfb xauth
+          test -x /usr/sbin/clamd
+
       - name: Run test suites
         run: dotnet test ClamAVGui.sln --configuration Release --no-build
 
       - name: Exercise desktop scanning with a private signature database
         if: runner.os == 'Linux'
+        run: xvfb-run -a python3 tests/linux-desktop-smoke.py
+
+      # Each platform produces snapshots only after its own native tests pass.
+      - name: Publish self-contained x64 and ARM64 builds
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clamav xvfb xauth
-          xvfb-run -a python3 tests/linux-desktop-smoke.py
+          for arch in x64 arm64; do
+            rid="${{ matrix.platform }}-$arch"
+            dotnet publish src/ClamAVGui.App/ClamAVGui.App.csproj \
+              --configuration Release --runtime "$rid" --self-contained true \
+              --output "./publish/$rid"
+          done
 
-  publish-matrix:
-    name: Publish Artifacts (${{ matrix.rid }})
-    needs: build-and-test
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        rid: [win-x64, win-arm64, linux-x64, linux-arm64, osx-x64, osx-arm64]
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Publish ${{ matrix.rid }}
-        run: |
-          dotnet publish src/ClamAVGui.App/ClamAVGui.App.csproj \
-            --configuration Release \
-            --runtime ${{ matrix.rid }} \
-            --self-contained true \
-            --output ./publish/${{ matrix.rid }}
-
-      - name: Upload Artifact
+      - name: Upload x64 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ClamAV-GUI-${{ matrix.rid }}
-          path: ./publish/${{ matrix.rid }}
+          name: ClamAV-GUI-${{ matrix.platform }}-x64
+          path: ./publish/${{ matrix.platform }}-x64
+          if-no-files-found: error
+
+      - name: Upload ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClamAV-GUI-${{ matrix.platform }}-arm64
+          path: ./publish/${{ matrix.platform }}-arm64
+          if-no-files-found: error

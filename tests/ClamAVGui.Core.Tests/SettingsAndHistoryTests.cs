@@ -16,6 +16,68 @@ public class SettingsAndHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task IndependentFormsPreserveOtherChangesAndUnknownFields()
+    {
+        var path = Path.Combine(_testDir, "settings.json");
+        await File.WriteAllTextAsync(path, """{"FutureSetting":{"enabled":true}}""");
+        var first = new SettingsService(_testDir);
+        var second = new SettingsService(_testDir);
+        var engine = await first.LoadSettingsAsync();
+        var monitor = await second.LoadSettingsAsync();
+        engine.CustomClamAvPath = "bin";
+        monitor.MonitoredPaths = ["Downloads"];
+        await Task.WhenAll(first.SaveSettingsAsync(engine), second.SaveSettingsAsync(monitor));
+        var saved = await second.LoadSettingsAsync();
+        Assert.Equal("bin", saved.CustomClamAvPath);
+        Assert.Equal("Downloads", Assert.Single(saved.MonitoredPaths));
+        Assert.True(saved.ExtraSettings!["FutureSetting"].GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task EngineCanBeSwitchedBackWhileAnotherWindowUpdatesTheSchedule()
+    {
+        var service = new SettingsService(_testDir);
+        var form = await service.LoadSettingsAsync();
+        await service.TryUpdateAsync(s =>
+        {
+            s.CustomClamAvPath = "downloaded";
+            s.ScheduledScanTime = "04:30";
+            return true;
+        });
+        form = form.WithActivatedEngine("downloaded");
+        form.CustomClamAvPath = null;
+        await service.SaveSettingsAsync(form);
+        var saved = await service.LoadSettingsAsync();
+        Assert.Null(saved.CustomClamAvPath);
+        Assert.Equal("04:30", saved.ScheduledScanTime);
+    }
+
+    [Fact]
+    public async Task StaleFormCannotOverwriteAConflictingChange()
+    {
+        var service = new SettingsService(_testDir);
+        var a = await service.LoadSettingsAsync();
+        var b = await service.LoadSettingsAsync();
+        a.CustomClamAvPath = "first";
+        b.CustomClamAvPath = "second";
+        await service.SaveSettingsAsync(a);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveSettingsAsync(b));
+        Assert.Equal("first", (await service.LoadSettingsAsync()).CustomClamAvPath);
+    }
+
+    [Fact]
+    public async Task InvalidSettingsArePreservedEvenIfAFormWasAlreadyOpen()
+    {
+        var service = new SettingsService(_testDir);
+        var original = await service.LoadSettingsAsync();
+        var path = Path.Combine(_testDir, "settings.json");
+        await File.WriteAllTextAsync(path, "{broken");
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.LoadSettingsAsync());
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.SaveSettingsAsync(original));
+        Assert.Equal("{broken", await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task SettingsService_SavesAndLoadsCorrectly()
     {
         var settingsService = new SettingsService(_testDir);

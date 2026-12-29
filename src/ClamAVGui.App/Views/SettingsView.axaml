@@ -187,8 +187,7 @@
                                FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
                     <CheckBox Content="Check signatures when the app starts" IsChecked="{Binding AutoUpdateDefinitions}"/>
                     <CheckBox Content="Check signatures every two days" IsChecked="{Binding UpdateDefinitionsEveryTwoDays}"/>
-                    <CheckBox Content="Check signatures before scheduled scans" IsChecked="{Binding UpdateDefinitionsBeforeScheduledScan}"
-                              IsVisible="{Binding SupportsScheduledScanUpdates}"/>
+                    <CheckBox Content="Check signatures before scheduled scans" IsChecked="{Binding UpdateDefinitionsBeforeScheduledScan}"/>
                 </StackPanel>
             </Border>
 

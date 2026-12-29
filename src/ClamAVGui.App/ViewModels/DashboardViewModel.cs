@@ -73,8 +73,21 @@ public sealed partial class DashboardViewModel : ViewModelBase
     [RelayCommand]
     public async Task RefreshAsync()
     {
-        var settings = await _settingsService.LoadSettingsAsync();
-        var installation = await _binaryLocator.FindInstallationAsync(settings);
+        ApplicationSettings settings;
+        ClamAvInstallation? installation;
+        try
+        {
+            settings = await _settingsService.LoadSettingsAsync();
+            installation = await _binaryLocator.FindInstallationAsync(settings);
+        }
+        catch (Exception ex)
+        {
+            IsDatabaseReady = false;
+            DatabaseDirectory = null;
+            StatusText = "Cannot check engine settings";
+            DatabaseStatusText = ex.Message;
+            return;
+        }
 
         DatabaseDirectory = installation?.DatabaseDirectory ?? settings.CustomDatabaseDirectory;
         var databaseStatus = ClamAvDatabase.Inspect(DatabaseDirectory);

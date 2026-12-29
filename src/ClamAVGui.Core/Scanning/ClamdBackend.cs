@@ -40,7 +40,7 @@ public sealed class ClamdBackend : IScanBackend
             if (endpoint == null) return false;
 
             var ping = await _protocol.PingAsync(endpoint, TimeSpan.FromSeconds(2), cancellationToken);
-            return ping.Contains("PONG", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(ping?.Trim(), "PONG", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

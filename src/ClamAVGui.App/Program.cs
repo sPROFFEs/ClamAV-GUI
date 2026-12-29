@@ -11,8 +11,17 @@ internal class Program
     {
         if (args is ["--update-definitions"])
         {
-            using var services = App.BuildServices();
-            services.GetRequiredService<ApplicationMaintenance>().RunScheduledUpdateAsync().GetAwaiter().GetResult();
+            try
+            {
+                using var services = App.BuildServices();
+                var success = services.GetRequiredService<ApplicationMaintenance>().RunScheduledUpdateAsync().GetAwaiter().GetResult();
+                Environment.ExitCode = success ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                Environment.ExitCode = 1;
+            }
             return;
         }
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
