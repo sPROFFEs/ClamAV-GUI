@@ -75,6 +75,8 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 ### Scanning and folder monitoring
 
+Open **Scan** to add files, folders, mapped drives or UNC paths such as `\\server\share`. Select **Scan all targets** to scan the list, with up to four targets running concurrently. Use **Remove** to remove an entry. The list is saved automatically and restored at startup, including disconnected shares. Network access requires permissions for the scanner's account. A daemon must also be able to access the paths on its host. Long paths are shortened in the scan view and show in full on hover.
+
 Use **Settings → Threat Scanning Preferences** to set defaults. The scanner shows the options for the current session. Clearing a checkbox there overrides its saved default. Heuristic alerts are enabled for new configurations. Existing saved values are respected, including an explicit `false`.
 
 To scan multiple paths from a terminal, run `clamav-gui --scan "file 1.txt" "folder name"`. Relative paths use the directory where you started the command.

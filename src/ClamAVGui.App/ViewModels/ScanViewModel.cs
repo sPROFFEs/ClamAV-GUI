@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
@@ -57,6 +58,8 @@ public sealed partial class ScanViewModel : ViewModelBase
 
     [ObservableProperty]
     private List<DisplayScanResult> _results = [];
+
+    public ObservableCollection<ScanTarget> Targets { get; } = new();
 
     public void ApplyDefaults(SettingsViewModel settings)
     {
@@ -244,51 +247,43 @@ public sealed partial class ScanViewModel : ViewModelBase
         => string.IsNullOrWhiteSpace(targetPath) ? Task.CompletedTask
             : StartScanAsync([new ScanTarget { Path = targetPath, Type = targetType }], origin);
 
+    public async Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
+    {
+        if (IsScanning || paths.Count == 0) return;
+        var targets = await Task.Run(() => paths
+            .Select(Path.GetFullPath)
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .Select(path => new ScanTarget
+            {
+                Path = path,
+                Type = Directory.Exists(path) ? ScanTargetType.Directory : ScanTargetType.File
+            }).ToArray());
+        await StartScanAsync(targets, origin);
+    }
+
     private async Task StartScanAsync(IReadOnlyList<ScanTarget> targets, ScanOrigin origin = ScanOrigin.OnDemand)
     {
         if (IsScanning || targets.Count == 0) return;
 
         IsScanning = true;
-        var targetPath = string.Join(", ", targets.Select(t => t.Path));
-        Results.Clear();
+        Results = [];
         CurrentSummary = null;
         ScanVerdictText = "Scanning in progress...";
         ScannedFilesCount = 0;
-        CurrentScanningFile = paths.Count == 1 ? paths[0] : $"{paths.Count} targets";
-
-        _scanCts?.Cancel();
+        CurrentScanningFile = targets.Count == 1 ? targets[0].Path : $"{targets.Count} targets";
         _scanCts?.Dispose();
         _scanCts = new CancellationTokenSource();
 
-        var settings = await _settingsService.LoadSettingsAsync();
-        var profile = new ScanProfile
-        {
-            Recursive = true,
-            HeuristicAlerts = HeuristicAlerts || settings.HeuristicAlerts,
-            ScanEncryptedArchives = ScanEncrypted || settings.ScanEncrypted,
-            LeaveTemps = settings.LeaveTemps
-        };
-
-        var request = new ScanRequest
-        {
-            Origin = origin,
-            Targets = targets,
-            Profile = profile,
-            MoveToQuarantine = MoveToQuarantine || settings.MoveToQuarantine,
-            QuarantineDirectory = settings.CustomQuarantinePath ?? Path.Combine(_platformService.UserDataDirectory, "Quarantine")
-        };
-
-        var progress = new Progress<ScanProgress>(p =>
+        var progress = new LiveResults();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        timer.Tick += (_, _) => progress.Refresh(this);
+        try
         {
             var settings = await _settingsService.LoadSettingsAsync(_scanCts.Token);
             var request = new ScanRequest
             {
                 Origin = origin,
-                Targets = paths.Select(Path.GetFullPath).Distinct().Select(path => new ScanTarget
-                {
-                    Path = path,
-                    Type = Directory.Exists(path) ? ScanTargetType.Directory : ScanTargetType.File
-                }).ToArray(),
+                Targets = targets,
                 Profile = new ScanProfile
                 {
                     Recursive = true,
@@ -320,7 +315,6 @@ public sealed partial class ScanViewModel : ViewModelBase
                 ScanVerdictText += $" Detections: {result.Detections.Count}. Quarantined: {result.Detections.Count(d => d.Quarantined)}.";
             if (result.Errors.Count > 0)
                 ScanVerdictText += $" {string.Join(" ", result.Errors.Take(2))}";
-
             if (result.ReportSaveError != null)
                 ScanVerdictText += $" {result.ReportSaveError}";
             if (result.Verdict == ScanVerdict.Infected || result.Detections.Count > 0)
