@@ -12,6 +12,33 @@ public sealed class LinuxPlatformService : IPlatformService
     public PlatformKind Platform => PlatformKind.Linux;
     public string Architecture => RuntimeInformation.OSArchitecture.ToString();
 
+    public string DownloadsDirectory
+    {
+        get
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var config = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return ResolveDownloadsDirectory(home, Path.Combine(config, "user-dirs.dirs"));
+        }
+    }
+
+    public static string ResolveDownloadsDirectory(string home, string configFile)
+    {
+        const string key = "XDG_DOWNLOAD_DIR=";
+        try
+        {
+            foreach (var line in File.ReadLines(configFile))
+            {
+                if (!line.StartsWith(key, StringComparison.Ordinal)) continue;
+                var path = line[key.Length..].Trim().Trim('"');
+                if (path.StartsWith("$HOME/", StringComparison.Ordinal)) path = Path.Combine(home, path[6..]);
+                if (Path.IsPathFullyQualified(path) && Directory.Exists(path)) return path;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return Path.Combine(home, "Downloads");
+    }
+
     public string UserDataDirectory
     {
         get
@@ -69,7 +96,7 @@ public sealed class LinuxPlatformService : IPlatformService
     public void OpenContainingFolder(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
-        var dir = File.Exists(filePath) ? Path.GetDirectoryName(filePath) : filePath;
+        var dir = Directory.Exists(filePath) ? filePath : Path.GetDirectoryName(filePath);
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
 
         try
@@ -77,7 +104,7 @@ public sealed class LinuxPlatformService : IPlatformService
             Process.Start(new ProcessStartInfo
             {
                 FileName = "xdg-open",
-                Arguments = $"\"{dir}\"",
+                ArgumentList = { dir },
                 UseShellExecute = false
             });
         }

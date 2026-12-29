@@ -28,7 +28,7 @@ public sealed class SettingsService : ISettingsService
             var json = await File.ReadAllTextAsync(_settingsFilePath, cancellationToken);
             return JsonSerializer.Deserialize<ApplicationSettings>(json) ?? new ApplicationSettings();
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return new ApplicationSettings();
         }
@@ -43,10 +43,7 @@ public sealed class SettingsService : ISettingsService
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-            var temp = _settingsFilePath + ".tmp." + Guid.NewGuid().ToString("N");
-            await File.WriteAllTextAsync(temp, json, cancellationToken);
-            File.Move(temp, _settingsFilePath, overwrite: true);
+            await JsonStore.WriteAsync(_settingsFilePath, settings, cancellationToken, indent: true);
         }
         finally
         {

@@ -58,7 +58,7 @@ public sealed class MacOsPlatformService : IPlatformService
             Process.Start(new ProcessStartInfo
             {
                 FileName = "open",
-                Arguments = $"-R \"{filePath}\"",
+                ArgumentList = { "-R", filePath },
                 UseShellExecute = false
             });
         }
@@ -179,7 +179,7 @@ public sealed class MacOsStartupService : IStartupService
     <string>com.clamav.gui</string>
     <key>ProgramArguments</key>
     <array>
-        <string>{exec}</string>
+        <string>{System.Security.SecurityElement.Escape(exec)}</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

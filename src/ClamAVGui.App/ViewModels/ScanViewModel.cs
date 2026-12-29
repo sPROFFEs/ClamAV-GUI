@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Core.Services;
@@ -13,6 +13,7 @@ public sealed record DisplayScanResult
     public required string FilePath { get; init; }
     public required string Status { get; init; }
     public bool IsInfected { get; init; }
+    public bool Quarantined { get; init; }
     public string ThreatName { get; init; } = string.Empty;
 }
 
@@ -21,7 +22,6 @@ public sealed partial class ScanViewModel : ViewModelBase
     private readonly IScanCoordinator _scanCoordinator;
     private readonly IFileDialogService _fileDialogService;
     private readonly IPlatformService _platformService;
-    private readonly IHistoryService _historyService;
     private readonly ISettingsService _settingsService;
     private readonly IQuarantineService _quarantineService;
     private readonly INotificationService _notificationService;
@@ -55,14 +55,20 @@ public sealed partial class ScanViewModel : ViewModelBase
     [ObservableProperty]
     private bool _moveToQuarantine;
 
-    public ObservableCollection<DisplayScanResult> Results { get; } = new();
-    public ObservableCollection<ScanTarget> Targets { get; } = new();
+    [ObservableProperty]
+    private List<DisplayScanResult> _results = [];
+
+    public void ApplyDefaults(SettingsViewModel settings)
+    {
+        HeuristicAlerts = settings.HeuristicAlerts;
+        ScanEncrypted = settings.ScanEncrypted;
+        MoveToQuarantine = settings.MoveToQuarantine;
+    }
 
     public ScanViewModel(
         IScanCoordinator scanCoordinator,
         IFileDialogService fileDialogService,
         IPlatformService platformService,
-        IHistoryService historyService,
         ISettingsService settingsService,
         IQuarantineService quarantineService,
         INotificationService notificationService)
@@ -70,7 +76,6 @@ public sealed partial class ScanViewModel : ViewModelBase
         _scanCoordinator = scanCoordinator;
         _fileDialogService = fileDialogService;
         _platformService = platformService;
-        _historyService = historyService;
         _settingsService = settingsService;
         _quarantineService = quarantineService;
         _notificationService = notificationService;
@@ -193,7 +198,7 @@ public sealed partial class ScanViewModel : ViewModelBase
     public async Task QuickScanHomeAsync()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var downloads = Path.Combine(home, "Downloads");
+        var downloads = _platformService.DownloadsDirectory;
         var target = Directory.Exists(downloads) ? downloads : home;
         await StartScanAsync(target, ScanTargetType.Directory);
     }
@@ -225,6 +230,8 @@ public sealed partial class ScanViewModel : ViewModelBase
         try
         {
             await _quarantineService.QuarantineFileAsync(item.FilePath, item.ThreatName);
+            Results = Results.Select(row => row.FilePath == item.FilePath
+                ? row with { IsInfected = false, Quarantined = true, Status = $"Quarantined · {row.ThreatName}" } : row).ToList();
             await _notificationService.ShowAsync("Quarantined", $"Moved {Path.GetFileName(item.FilePath)} to quarantine.");
         }
         catch (Exception ex)
@@ -247,7 +254,7 @@ public sealed partial class ScanViewModel : ViewModelBase
         CurrentSummary = null;
         ScanVerdictText = "Scanning in progress...";
         ScannedFilesCount = 0;
-        CurrentScanningFile = targetPath;
+        CurrentScanningFile = paths.Count == 1 ? paths[0] : $"{paths.Count} targets";
 
         _scanCts?.Cancel();
         _scanCts?.Dispose();
@@ -273,54 +280,55 @@ public sealed partial class ScanViewModel : ViewModelBase
 
         var progress = new Progress<ScanProgress>(p =>
         {
-            CurrentScanningFile = p.CurrentFile;
-            ScannedFilesCount = p.ScannedFiles;
-            var isInfected = p.StatusMessage.EndsWith("FOUND", StringComparison.OrdinalIgnoreCase);
-            var threat = isInfected ? p.StatusMessage[..^"FOUND".Length].Trim() : string.Empty;
-
-            Results.Insert(0, new DisplayScanResult
+            var settings = await _settingsService.LoadSettingsAsync(_scanCts.Token);
+            var request = new ScanRequest
             {
-                FilePath = p.CurrentFile,
-                Status = p.StatusMessage,
-                IsInfected = isInfected,
-                ThreatName = threat
-            });
-        });
+                Origin = origin,
+                Targets = paths.Select(Path.GetFullPath).Distinct().Select(path => new ScanTarget
+                {
+                    Path = path,
+                    Type = Directory.Exists(path) ? ScanTargetType.Directory : ScanTargetType.File
+                }).ToArray(),
+                Profile = new ScanProfile
+                {
+                    Recursive = true,
+                    HeuristicAlerts = HeuristicAlerts,
+                    ScanEncryptedArchives = ScanEncrypted,
+                    LeaveTemps = settings.LeaveTemps
+                },
+                MoveToQuarantine = MoveToQuarantine,
+                QuarantineDirectory = settings.CustomQuarantinePath ?? Path.Combine(_platformService.UserDataDirectory, "Quarantine")
+            };
 
-        try
-        {
-            await _historyService.LogEventAsync("Scan", $"Scan started for: {targetPath}");
+            timer.Start();
             var result = await _scanCoordinator.QueueAsync(request, progress, _scanCts.Token);
-
+            timer.Stop();
+            progress.Refresh(this, result);
             CurrentSummary = result.Statistics;
             if (int.TryParse(CurrentSummary?.ScannedFiles, out var scannedFiles))
-            {
                 ScannedFilesCount = scannedFiles;
-            }
+
             ScanVerdictText = result.Verdict switch
             {
+                ScanVerdict.Clean when result.Errors.Count > 0 => "Scan completed with warnings.",
                 ScanVerdict.Clean => "Scan complete. No threats found.",
                 ScanVerdict.Infected => $"Threats detected. Found {result.Detections.Count} infected item(s).",
                 ScanVerdict.Cancelled => $"Scan cancelled. Some targets may be incomplete. {result.Detections.Count} threat(s) detected.",
                 _ => $"Scan failed (exit code {result.ExitCode}). {string.Join(" ", result.Errors.Take(3))}"
             };
-            if (result.Verdict == ScanVerdict.Infected && result.Errors.Count > 0)
-            {
-                ScanVerdictText += $" {string.Join(" ", result.Errors.Take(3))}";
-            }
+            if (result.Detections.Count > 0)
+                ScanVerdictText += $" Detections: {result.Detections.Count}. Quarantined: {result.Detections.Count(d => d.Quarantined)}.";
+            if (result.Errors.Count > 0)
+                ScanVerdictText += $" {string.Join(" ", result.Errors.Take(2))}";
 
-            if (result.Verdict == ScanVerdict.Infected)
-            {
-                await _notificationService.ShowAsync("Threat Detected!", $"Found {result.Detections.Count} threat(s) during scan.", NotificationSeverity.ThreatDetected);
-            }
-            else if (result.Verdict == ScanVerdict.Clean)
-            {
-                await _notificationService.ShowAsync("Scan Finished", "No threats found in the scanned files.");
-            }
+            if (result.ReportSaveError != null)
+                ScanVerdictText += $" {result.ReportSaveError}";
+            if (result.Verdict == ScanVerdict.Infected || result.Detections.Count > 0)
+                await _notificationService.ShowAsync("Threat detected", "Review the results below.", NotificationSeverity.ThreatDetected);
         }
         catch (OperationCanceledException)
         {
-            ScanVerdictText = "Scan Cancelled.";
+            ScanVerdictText = "Scan cancelled.";
         }
         catch (Exception ex)
         {
@@ -328,9 +336,63 @@ public sealed partial class ScanViewModel : ViewModelBase
         }
         finally
         {
+            timer.Stop();
             IsScanning = false;
-            _scanCts?.Dispose();
+            _scanCts.Dispose();
             _scanCts = null;
+        }
+    }
+
+    // Receive callbacks directly on the reader thread. Refresh at a fixed cadence
+    // instead of scheduling thousands of UI updates for large directory scans.
+    private sealed class LiveResults : IProgress<ScanProgress>
+    {
+        private readonly Queue<ScanProgress> _recent = new();
+        private readonly List<ScanProgress> _alerts = [];
+        private ScanProgress? _latest;
+
+        public void Report(ScanProgress value)
+        {
+            lock (_recent)
+            {
+                _latest = value;
+                if (value.StatusMessage == "OK")
+                {
+                    if (_recent.Count >= 100) _recent.Dequeue();
+                    _recent.Enqueue(value);
+                }
+                else _alerts.Add(value);
+            }
+        }
+
+        public void Refresh(ScanViewModel view, ScanExecutionResult? result = null)
+        {
+            ScanProgress? last;
+            ScanProgress[] rows;
+            lock (_recent)
+            {
+                last = _latest;
+                if (last == null && result == null) return;
+                _latest = null;
+                rows = _alerts.Concat(_recent.Reverse()).ToArray();
+            }
+            if (last != null)
+            {
+                view.CurrentScanningFile = last.CurrentFile;
+                view.ScannedFilesCount = last.ScannedFiles;
+            }
+
+            var detections = result?.Detections.Select(d => new DisplayScanResult
+            {
+                FilePath = d.FilePath,
+                Status = d.Quarantined ? $"Quarantined · {d.ThreatName}" : $"{d.ThreatName} FOUND",
+                Quarantined = d.Quarantined,
+                IsInfected = !d.Quarantined,
+                ThreatName = d.ThreatName
+            }) ?? [];
+            view.Results = detections.Concat(rows
+                .Where(row => result == null || !row.StatusMessage.EndsWith("FOUND", StringComparison.OrdinalIgnoreCase))
+                .Select(row => new DisplayScanResult { FilePath = row.CurrentFile, Status = row.StatusMessage })).ToList();
         }
     }
 }

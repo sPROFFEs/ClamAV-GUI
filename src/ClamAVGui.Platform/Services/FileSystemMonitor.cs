@@ -1,22 +1,22 @@
-using System.Collections.Concurrent;
-using System.Text.RegularExpressions;
+using System.IO.Enumeration;
 using ClamAVGui.Platform.Interfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClamAVGui.Platform.Services;
 
-public sealed partial class FileSystemMonitor : IFileSystemMonitor
+public sealed class FileSystemMonitor : IFileSystemMonitor
 {
-    private readonly List<FileSystemWatcher> _watchers = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _debounceTokens = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<string> _filters = new();
-    private readonly List<string> _exclusions = new();
+    private static readonly StringComparer Paths = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly ILogger<FileSystemMonitor> _logger;
-    private bool _isMonitoring;
+    private CancellationTokenSource? _session;
+    private Task _worker = Task.CompletedTask;
 
-    public bool IsMonitoring => _isMonitoring;
-    public event Action<string>? FileDetected;
+    public bool IsMonitoring => _session != null;
+    public Func<IReadOnlyList<string>, CancellationToken, Task>? ScanBatchAsync { get; set; }
     public event Action<string>? LogMessage;
 
     public FileSystemMonitor(ILogger<FileSystemMonitor>? logger = null)
@@ -24,188 +24,130 @@ public sealed partial class FileSystemMonitor : IFileSystemMonitor
         _logger = logger ?? NullLogger<FileSystemMonitor>.Instance;
     }
 
-    public Task StartAsync(IEnumerable<string> paths, IEnumerable<string> filters, IEnumerable<string> exclusions, CancellationToken cancellationToken = default)
+    public async Task StartAsync(IEnumerable<string> paths, IEnumerable<string> filters, IEnumerable<string> exclusions,
+        CancellationToken cancellationToken = default)
     {
-        StopInternal();
+        var roots = paths.Distinct(Paths).ToArray();
+        var patterns = filters.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim())
+            .Select(f => f.StartsWith('.') ? "*" + f : f).ToArray();
+        var ignored = exclusions.Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => Path.TrimEndingDirectorySeparator(Path.GetFullPath(e))).ToArray();
+        var pending = new Dictionary<string, long>(Paths);
 
-        _filters.Clear();
-        _filters.AddRange(filters.Select(NormalizeFilter).Where(f => !string.IsNullOrWhiteSpace(f)));
-
-        _exclusions.Clear();
-        _exclusions.AddRange(exclusions.Select(NormalizePathSafe).Where(e => !string.IsNullOrWhiteSpace(e)));
-
-        foreach (var path in paths)
+        void Schedule(object sender, FileSystemEventArgs e)
         {
-            if (!Directory.Exists(path))
-            {
-                LogMessage?.Invoke($"Skipped monitoring (not found): {path}");
-                continue;
-            }
-
-            try
-            {
-                var watcher = new FileSystemWatcher(path)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime
-                };
-
-                watcher.Created += OnFileChanged;
-                watcher.Changed += OnFileChanged;
-                watcher.Renamed += OnFileRenamed;
-                watcher.Deleted += OnFileDeleted;
-                watcher.Error += OnWatcherError;
-
-                watcher.EnableRaisingEvents = true;
-                _watchers.Add(watcher);
-                LogMessage?.Invoke($"Monitoring started for: {path}");
-            }
-            catch (Exception ex)
-            {
-                LogMessage?.Invoke($"Failed to start watcher on {path}: {ex.Message}");
-                _logger.LogError(ex, "Failed to start watcher on {Path}", path);
-            }
+            var path = e.FullPath;
+            if (ignored.Any(root => Paths.Equals(path, root) ||
+                path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))) return;
+            if (patterns.Length > 0 && !patterns.Any(p =>
+                FileSystemName.MatchesSimpleExpression(p, Path.GetFileName(path), ignoreCase: true))) return;
+            lock (pending) pending[path] = Environment.TickCount64 + 600;
         }
 
-        _isMonitoring = _watchers.Count > 0;
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken = default)
-    {
-        StopInternal();
-        return Task.CompletedTask;
-    }
-
-    private void StopInternal()
-    {
-        foreach (var pending in _debounceTokens.Values)
-        {
-            pending.Cancel();
-            pending.Dispose();
-        }
-        _debounceTokens.Clear();
-
-        foreach (var watcher in _watchers)
-        {
-            watcher.EnableRaisingEvents = false;
-            watcher.Dispose();
-        }
-        _watchers.Clear();
-
-        if (_isMonitoring)
-        {
-            LogMessage?.Invoke("Monitoring stopped.");
-        }
-        _isMonitoring = false;
-    }
-
-    private void OnFileChanged(object sender, FileSystemEventArgs e)
-    {
-        if (File.Exists(e.FullPath))
-        {
-            ScheduleDebounce(e.FullPath);
-        }
-    }
-
-    private void OnFileRenamed(object sender, RenamedEventArgs e)
-    {
-        LogMessage?.Invoke($"RENAMED: {e.OldFullPath} -> {e.FullPath}");
-        if (File.Exists(e.FullPath))
-        {
-            ScheduleDebounce(e.FullPath);
-        }
-    }
-
-    private void OnFileDeleted(object sender, FileSystemEventArgs e)
-    {
-        LogMessage?.Invoke($"DELETED: {e.FullPath}");
-    }
-
-    private void OnWatcherError(object sender, ErrorEventArgs e)
-    {
-        LogMessage?.Invoke($"WATCHER ERROR: {e.GetException().Message}");
-    }
-
-    private void ScheduleDebounce(string fullPath)
-    {
-        if (!ShouldScan(fullPath)) return;
-
-        var key = NormalizePathSafe(fullPath);
-        var cts = new CancellationTokenSource();
-
-        if (_debounceTokens.TryGetValue(key, out var prev))
-        {
-            prev.Cancel();
-            prev.Dispose();
-        }
-
-        _debounceTokens[key] = cts;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(600, cts.Token);
-                FileDetected?.Invoke(fullPath);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            finally
-            {
-                _debounceTokens.TryRemove(key, out _);
-                cts.Dispose();
-            }
-        });
-    }
-
-    private bool ShouldScan(string fullPath)
-    {
-        if (!File.Exists(fullPath)) return false;
-
-        var normTarget = NormalizePathSafe(fullPath);
-        foreach (var exc in _exclusions)
-        {
-            if (string.Equals(normTarget, exc, StringComparison.OrdinalIgnoreCase)) return false;
-            if (normTarget.StartsWith(exc.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
-        }
-
-        if (_filters.Count == 0) return true;
-
-        var fileName = Path.GetFileName(fullPath);
-        return _filters.Any(f => IsWildcardMatch(fileName, f));
-    }
-
-    private static bool IsWildcardMatch(string input, string pattern)
-    {
-        if (string.IsNullOrWhiteSpace(pattern)) return false;
-        var regex = "^" + Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".") + "$";
-        return Regex.IsMatch(input, regex, RegexOptions.IgnoreCase);
-    }
-
-    private static string NormalizeFilter(string filter)
-    {
-        var trimmed = filter?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(trimmed)) return string.Empty;
-        return trimmed.StartsWith('.') ? $"*{trimmed}" : trimmed;
-    }
-
-    private static string NormalizePathSafe(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+        await _lifecycle.WaitAsync(cancellationToken);
         try
         {
-            return Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            await StopInternalAsync();
+            foreach (var path in roots)
+            {
+                FileSystemWatcher? watcher = null;
+                try
+                {
+                    watcher = new FileSystemWatcher(path)
+                    {
+                        IncludeSubdirectories = true,
+                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
+                        InternalBufferSize = 32768
+                    };
+                    watcher.Created += Schedule;
+                    watcher.Changed += Schedule;
+                    watcher.Renamed += Schedule;
+                    watcher.Error += (_, e) => LogMessage?.Invoke($"Watcher error on {path}. Run a manual scan. {e.GetException().Message}");
+                    watcher.EnableRaisingEvents = true;
+                    _watchers.Add(watcher);
+                    LogMessage?.Invoke($"Monitoring started for {path}");
+                }
+                catch (Exception ex)
+                {
+                    watcher?.Dispose();
+                    LogMessage?.Invoke($"Cannot monitor {path}. {ex.Message}");
+                    _logger.LogError(ex, "Failed to start watcher on {Path}", path);
+                }
+            }
+
+            if (_watchers.Count == 0) return;
+            _session = new CancellationTokenSource();
+            _worker = ProcessAsync(pending, _session.Token);
         }
-        catch
-        {
-            return path.Trim();
-        }
+        finally { _lifecycle.Release(); }
     }
 
-    public async ValueTask DisposeAsync()
+    // One consumer per session. A second write postpones a pending file, and a
+    // write during a scan queues a new check without racing the prior callback.
+    private async Task ProcessAsync(Dictionary<string, long> pending, CancellationToken token)
     {
-        await StopAsync();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+            {
+                if (token.IsCancellationRequested) return;
+                var files = new List<string>();
+                var now = Environment.TickCount64;
+                var length = 0;
+                lock (pending)
+                {
+                    foreach (var (path, due) in pending)
+                    {
+                        if (due > now) continue;
+                        // Leave space for switches and quoting on Windows.
+                        if (files.Count > 0 && length + path.Length > 24000) break;
+                        files.Add(path);
+                        length += path.Length + 3;
+                        if (files.Count == 64) break;
+                    }
+                    foreach (var path in files) pending.Remove(path);
+                }
+
+                files.RemoveAll(path => !File.Exists(path));
+                if (files.Count == 0 || ScanBatchAsync is not { } scan) continue;
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    await scan(files, token).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    if (token.IsCancellationRequested) return;
+                    LogMessage?.Invoke($"Monitoring scan failed. {ex.Message}");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycle.WaitAsync(cancellationToken);
+        try { await StopInternalAsync(); }
+        finally { _lifecycle.Release(); }
+    }
+
+    private async Task StopInternalAsync()
+    {
+        foreach (var watcher in _watchers) watcher.Dispose();
+        _watchers.Clear();
+        if (_session == null) return;
+        _session.Cancel();
+        try { await _worker; }
+        finally
+        {
+            _session.Dispose();
+            _session = null;
+        }
+        LogMessage?.Invoke("Monitoring stopped.");
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
 }

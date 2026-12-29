@@ -47,9 +47,9 @@ public sealed class ScanCoordinator : IScanCoordinator
             {
                 _gate.Release();
             }
-            await RecordAsync(new ScanReport(started, DateTimeOffset.UtcNow, request.Origin, request.Targets,
+            var saveError = await RecordAsync(new ScanReport(started, DateTimeOffset.UtcNow, request.Origin, request.Targets,
                 result.Verdict, result.Backend, result.Statistics, result.Detections, result.Errors));
-            return result;
+            return result with { ReportSaveError = saveError };
         }
         catch (Exception ex)
         {
@@ -61,14 +61,16 @@ public sealed class ScanCoordinator : IScanCoordinator
         }
     }
 
-    private async Task RecordAsync(ScanReport report)
+    private async Task<string?> RecordAsync(ScanReport report)
     {
+        string? error = null;
         try
         {
             if (_history != null) await _history.LogScanReportAsync(report);
         }
         catch (Exception ex)
         {
+            error = $"Could not save scan report. {ex.Message}";
             _logger.LogError(ex, "Could not save scan report");
         }
         try
@@ -80,6 +82,7 @@ public sealed class ScanCoordinator : IScanCoordinator
         {
             _logger.LogWarning(ex, "Could not write the detection to the system event log");
         }
+        return error;
     }
 }
 
@@ -152,12 +155,21 @@ public sealed class ClamAvScanner : IClamAvScanner
         if (useVault && result.Verdict != ScanVerdict.Cancelled && result.Detections.Count > 0)
         {
             var errors = result.Errors.ToList();
+            var moved = new HashSet<string>();
             foreach (var threat in result.Detections.DistinctBy(item => item.FilePath))
             {
                 try
                 {
+                    if (!request.Targets.Any(target => ContainsFile(target, threat.FilePath)))
+                        throw new IOException("Detection path does not match the scan targets.");
                     await _quarantineService!.QuarantineFileAsync(threat.FilePath, threat.ThreatName,
                         "Quarantined after automatic detection", cancellationToken);
+                    moved.Add(threat.FilePath);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    result = result with { Verdict = ScanVerdict.Cancelled };
+                    break;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -165,9 +177,24 @@ public sealed class ClamAvScanner : IClamAvScanner
                     errors.Add($"Could not quarantine '{threat.FilePath}': {ex.Message}");
                 }
             }
-            result = result with { Errors = errors };
+            result = result with
+            {
+                Errors = errors,
+                Detections = result.Detections.Select(item => item with { Quarantined = moved.Contains(item.FilePath) }).ToArray()
+            };
         }
 
         return result;
+    }
+
+    private static bool ContainsFile(ScanTarget target, string file)
+    {
+        if (!Path.IsPathFullyQualified(file)) return false;
+        var path = Path.GetFullPath(target.Path);
+        if (target.Type == ScanTargetType.File)
+            return Path.GetRelativePath(path, file) == ".";
+        var relative = Path.GetRelativePath(path, file);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 }

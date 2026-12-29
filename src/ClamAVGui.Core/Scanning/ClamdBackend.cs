@@ -42,7 +42,7 @@ public sealed class ClamdBackend : IScanBackend
             var ping = await _protocol.PingAsync(endpoint, TimeSpan.FromSeconds(2), cancellationToken);
             return ping.Contains("PONG", StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }
@@ -74,7 +74,9 @@ public sealed class ClamdBackend : IScanBackend
                 var response = await _protocol.ScanPathAsync(endpoint, target.Path, contScan: true, cancellationToken: cancellationToken);
                 fullOutput.Add(response);
 
-                var lines = response.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                var lines = response.Split(new[] { '\0', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length == 0)
+                    errors.Add($"Empty daemon response for {target.Path}.");
                 foreach (var line in lines)
                 {
                     var parsed = _outputParser.TryParseLine(line);
@@ -103,6 +105,10 @@ public sealed class ClamdBackend : IScanBackend
                         {
                             errors.Add($"{filePath}: {status}");
                         }
+                    }
+                    else
+                    {
+                        errors.Add($"Unexpected daemon response for {target.Path}: {line}");
                     }
                 }
             }

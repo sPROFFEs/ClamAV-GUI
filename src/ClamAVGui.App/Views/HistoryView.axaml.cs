@@ -12,6 +12,12 @@ public partial class HistoryView : UserControl
         InitializeComponent();
     }
 
+    private void OnViewClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: HistoryEvent item } && DataContext is HistoryViewModel vm)
+            vm.ViewEventCommand.Execute(item);
+    }
+
     private void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is HistoryEvent item && DataContext is HistoryViewModel vm)

@@ -83,6 +83,7 @@ public sealed record ClamAvEffectiveConfiguration
 
 public sealed record ProcessRequest
 {
+    public Func<string, bool>? CaptureOutputLine { get; init; }
     public required string FileName { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>();
     public string? WorkingDirectory { get; init; }
@@ -144,11 +145,13 @@ public sealed class ApplicationSettings
     public int QuarantineRetentionDays { get; set; }
     public bool WriteThreatsToWindowsEventLog { get; set; }
     public string? ProxyUrl { get; set; }
+    public string Theme { get; set; } = "Dark";
+    public bool StartMonitoring { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool StartOnLogin { get; set; }
     public bool MoveToQuarantine { get; set; }
     public string? CustomQuarantinePath { get; set; }
-    public bool HeuristicAlerts { get; set; }
+    public bool HeuristicAlerts { get; set; } = true;
     public bool ScanEncrypted { get; set; }
     public bool LeaveTemps { get; set; }
     public List<string> MonitoredPaths { get; set; } = new();

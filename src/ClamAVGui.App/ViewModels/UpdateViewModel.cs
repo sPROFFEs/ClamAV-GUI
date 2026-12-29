@@ -44,8 +44,6 @@ public sealed partial class UpdateViewModel : ViewModelBase
         _updateCts?.Dispose();
         _updateCts = new CancellationTokenSource();
 
-        await _historyService.LogEventAsync("Update", "Signature update process started.");
-
         try
         {
             var result = await _updater.UpdateDefinitionsAsync(cancellationToken: _updateCts.Token);
@@ -53,34 +51,34 @@ public sealed partial class UpdateViewModel : ViewModelBase
             if (result.WasCancelled)
             {
                 StatusText = "Update was cancelled.";
-                await _historyService.LogEventAsync("Update", "Signature update cancelled.");
+                await RecordAsync("Update", "Signature update cancelled.");
             }
             else if (!result.Success)
             {
                 StatusText = "An error occurred during signature update.";
                 OutputText = $"Errors:\n{result.Error}\n\nOutput:\n{result.Output}";
-                await _historyService.LogEventAsync("Update Failed", $"Error: {result.Error}");
+                await RecordAsync("Update Failed", $"Error: {result.Error}");
                 await _notificationService.ShowAsync("Update Failed", result.Error, NotificationSeverity.Error);
             }
             else if (result.IsAlreadyUpToDate)
             {
                 StatusText = "Virus database is already up to date.";
                 OutputText = result.Output;
-                await _historyService.LogEventAsync("Definitions Checked", "Database already up to date.");
+                await RecordAsync("Definitions Checked", "Database already up to date.");
                 await _notificationService.ShowAsync("ClamAV Update", "Database is up to date.");
             }
             else if (result.IsManagedBySystem)
             {
                 StatusText = "System updater restarted. ClamAV will check for new definitions.";
                 OutputText = result.Output;
-                await _historyService.LogEventAsync("Update", "System clamav-freshclam updater restarted.");
+                await RecordAsync("Update", "System clamav-freshclam updater restarted.");
                 await _notificationService.ShowAsync("ClamAV Update", StatusText);
             }
             else
             {
                 StatusText = $"Update successful! (Signatures: {result.SignaturesCount?.ToString() ?? "Updated"})";
                 OutputText = result.Output;
-                await _historyService.LogEventAsync("Definitions Checked", $"Database updated successfully. Signatures: {result.SignaturesCount}");
+                await RecordAsync("Definitions Checked", $"Database updated successfully. Signatures: {result.SignaturesCount}");
                 await _notificationService.ShowAsync("ClamAV Update", "Definitions updated successfully.");
             }
         }
@@ -92,7 +90,7 @@ public sealed partial class UpdateViewModel : ViewModelBase
         {
             StatusText = $"Update failed: {ex.Message}";
             OutputText = ex.ToString();
-            await _historyService.LogEventAsync("Update Failed", ex.Message);
+            await RecordAsync("Update Failed", ex.Message);
             await _notificationService.ShowAsync("Update Error", ex.Message, NotificationSeverity.Error);
         }
         finally
@@ -101,6 +99,12 @@ public sealed partial class UpdateViewModel : ViewModelBase
             _updateCts?.Dispose();
             _updateCts = null;
         }
+    }
+
+    private async Task RecordAsync(string type, string details)
+    {
+        try { await _historyService.LogEventAsync(type, details); }
+        catch (Exception ex) { OutputText += $"\nCould not save update history. {ex.Message}"; }
     }
 
     [RelayCommand]

@@ -4,7 +4,7 @@
              x:Class="ClamAVGui.App.Views.UpdateView"
              x:DataType="vm:UpdateViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Signature Intelligence Updates" FontSize="26" FontWeight="Bold"/>
@@ -17,10 +17,10 @@
                     <PathIcon Grid.Column="0" Grid.RowSpan="3" Data="{StaticResource IconUpdates}" Width="40" Height="40" Foreground="#C41E3A" VerticalAlignment="Center" Margin="0,0,20,0"/>
 
                     <TextBlock Grid.Column="1" Grid.Row="0" Text="Virus Database &amp; Signatures Status" FontWeight="SemiBold" FontSize="16"/>
-                    <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding StatusText}" FontSize="13" Opacity="0.75" Margin="0,4,0,12"/>
+                    <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="13" Opacity="0.75" Margin="0,4,0,12"/>
 
                     <StackPanel Grid.Column="1" Grid.Row="2" Orientation="Horizontal" Spacing="12">
-                        <Button Classes="clamav-primary" Content="🔄 Check for Updates" Command="{Binding UpdateSignaturesCommand}" IsEnabled="{Binding !IsUpdating}"/>
+                        <Button Classes="clamav-primary" Content="Check for updates" Command="{Binding UpdateSignaturesCommand}" IsEnabled="{Binding !IsUpdating}"/>
                         <Button Classes="clamav-danger" Content="Cancel Update" Command="{Binding CancelUpdateCommand}" IsVisible="{Binding IsUpdating}"/>
                     </StackPanel>
                 </Grid>

@@ -4,6 +4,7 @@ public sealed record ThreatDetection
 {
     public required string FilePath { get; init; }
     public required string ThreatName { get; init; }
+    public bool Quarantined { get; init; }
     public string? Details { get; init; }
 }
 
@@ -26,6 +27,7 @@ public sealed record ScanExecutionResult
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
     public ScanStatistics? Statistics { get; init; }
     public required ScanBackendKind Backend { get; init; }
+    public string? ReportSaveError { get; init; }
     public string RawOutput { get; init; } = string.Empty;
     public string RawError { get; init; } = string.Empty;
     public TimeSpan Duration { get; init; }
@@ -41,7 +43,7 @@ public sealed record ScanProfile
 {
     public string Name { get; init; } = "Default";
     public bool Recursive { get; init; } = true;
-    public bool HeuristicAlerts { get; init; }
+    public bool HeuristicAlerts { get; init; } = true;
     public bool ScanEncryptedArchives { get; init; }
     public bool DetectPua { get; init; }
     public bool ScanArchives { get; init; } = true;

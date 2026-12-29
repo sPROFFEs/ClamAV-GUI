@@ -19,6 +19,12 @@ public partial class MonitoringView : UserControl
         }
     }
 
+    private void OnRemoveFilterClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string filter } && DataContext is MonitoringViewModel vm)
+            vm.RemoveFilterCommand.Execute(filter);
+    }
+
     private void OnRemoveExcludedClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string path && DataContext is MonitoringViewModel vm)

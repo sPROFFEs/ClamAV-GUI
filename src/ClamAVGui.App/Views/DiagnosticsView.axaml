@@ -4,7 +4,7 @@
              x:Class="ClamAVGui.App.Views.DiagnosticsView"
              x:DataType="vm:DiagnosticsViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="System &amp; Engine Diagnostics" FontSize="26" FontWeight="Bold"/>

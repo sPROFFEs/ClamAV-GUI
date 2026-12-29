@@ -84,31 +84,3 @@ public sealed class AvaloniaNotificationService : INotificationService
         return Task.CompletedTask;
     }
 }
-
-public sealed class AvaloniaTrayService : ITrayService
-{
-    private TrayIcon? _trayIcon;
-
-    public void Initialize()
-    {
-        _trayIcon ??= new TrayIcon { ToolTipText = "ClamAV GUI" };
-    }
-
-    public void SetStatus(TrayStatus status)
-    {
-        if (_trayIcon != null)
-        {
-            _trayIcon.ToolTipText = $"ClamAV GUI - {status}";
-        }
-    }
-
-    public void Show()
-    {
-        if (_trayIcon != null) _trayIcon.IsVisible = true;
-    }
-
-    public void Hide()
-    {
-        if (_trayIcon != null) _trayIcon.IsVisible = false;
-    }
-}

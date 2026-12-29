@@ -44,7 +44,7 @@ public sealed class WindowsOperationsTests
             if (!OperatingSystem.IsWindows()) return null;
             using var log = new EventLog("Application");
             return log.Entries.Cast<EventLogEntry>().LastOrDefault(item =>
-                item.Source == source && item.InstanceId == 1001 &&
+                OperatingSystem.IsWindows() && item.Source == source && item.InstanceId == 1001 &&
                 item.ReplacementStrings.Any(value => value.Contains(signature, StringComparison.Ordinal)));
         }
     }

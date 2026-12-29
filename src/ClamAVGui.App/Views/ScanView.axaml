@@ -47,7 +47,7 @@
                     <!-- Advanced Scan Settings -->
                     <StackPanel Spacing="8" Margin="0,6,0,0">
                         <TextBlock Text="Scanning Options" FontWeight="SemiBold" FontSize="13" Opacity="0.8"/>
-                        <WrapPanel Orientation="Horizontal">
+                        <WrapPanel Orientation="Horizontal" IsEnabled="{Binding !IsScanning}">
                             <CheckBox Content="Heuristic detection" IsChecked="{Binding HeuristicAlerts}" Margin="0,0,20,0"/>
                             <CheckBox Content="Alert on encrypted archives" IsChecked="{Binding ScanEncrypted}" Margin="0,0,20,0"/>
                             <CheckBox Content="Automatically move threats to quarantine" IsChecked="{Binding MoveToQuarantine}" Margin="0,0,20,0"/>
@@ -81,7 +81,7 @@
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
                         <Grid ColumnDefinitions="*,Auto,Auto">
-                            <TextBlock Grid.Column="0" Text="Scanned Target" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                            <TextBlock Grid.Column="0" Text="Alerts and last 100 clean files" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                             <TextBlock Grid.Column="1" Text="Status" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
                             <TextBlock Grid.Column="2" Text="Actions" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
                         </Grid>
@@ -115,7 +115,7 @@
                                                 Click="OnQuarantineClick"
                                                 Tag="{Binding}"
                                                 IsVisible="{Binding IsInfected}" Padding="8,4" FontSize="11"/>
-                                        <Button Classes="clamav-secondary" Content="Open folder"
+                                        <Button Classes="clamav-secondary" Content="Open folder" IsVisible="{Binding !Quarantined}"
                                                 Click="OnOpenFolderClick"
                                                 Tag="{Binding}"
                                                 Padding="8,4" FontSize="11"/>
@@ -140,7 +140,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="2">
                         <TextBlock Text="Duration" FontSize="11" Opacity="0.7"/>
-                        <TextBlock Text="{Binding CurrentSummary.TimeTaken}" FontWeight="Bold" FontSize="18"/>
+                        <TextBlock Text="{Binding CurrentSummary.TimeTaken}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"/>
                     </StackPanel>
                     <StackPanel Grid.Column="3" Spacing="2">
                         <TextBlock Text="Engine version" FontSize="11" Opacity="0.7"/>

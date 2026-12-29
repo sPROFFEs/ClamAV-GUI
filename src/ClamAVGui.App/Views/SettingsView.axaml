@@ -4,8 +4,13 @@
              xmlns:models="using:ClamAVGui.Core.Models"
              x:Class="ClamAVGui.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
-    <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+    <DockPanel Margin="36,20">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,14,0,0">
+            <Button Classes="clamav-primary" Content="Save settings" Command="{Binding SaveSettingsCommand}"/>
+            <Button Classes="clamav-secondary" Content="Reload settings" Command="{Binding LoadSettingsCommand}"/>
+        </StackPanel>
+        <ScrollViewer>
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Settings &amp; Engine Management" FontSize="26" FontWeight="Bold"/>
@@ -161,9 +166,15 @@
             <!-- Card 4: System Integration -->
             <Border Classes="clamav-card">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="Startup and Window Behavior" FontWeight="SemiBold" FontSize="16"/>
+                    <TextBlock Text="Appearance and startup" FontWeight="SemiBold" FontSize="16"/>
                     <CheckBox Content="Start ClamAV GUI automatically upon system login" IsChecked="{Binding StartOnLogin}"/>
-                    <CheckBox Content="Minimize application to system tray on window close" IsChecked="{Binding MinimizeToTray}"/>
+                    <CheckBox Content="Start folder monitoring when opening the app" IsChecked="{Binding StartMonitoring}"/>
+                    <CheckBox Content="Keep running in the system tray on close" IsChecked="{Binding MinimizeToTray}" IsVisible="{Binding HasTray}"/>
+                    <CheckBox Content="Minimize on close. Use Exit in the top bar to quit." IsChecked="{Binding MinimizeToTray}" IsVisible="{Binding !HasTray}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <TextBlock Text="Theme" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" MinWidth="130" AutomationProperties.Name="Theme"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -212,15 +223,10 @@
                 </StackPanel>
             </Border>
 
-            <!-- Save Actions -->
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Classes="clamav-primary" Content="Save settings" Command="{Binding SaveSettingsCommand}"/>
-                <Button Classes="clamav-secondary" Content="Reload settings" Command="{Binding LoadSettingsCommand}"/>
-            </StackPanel>
-
             <Border Classes="clamav-card" IsVisible="{Binding StatusMessage, Converter={StaticResource NullToBoolConverter}}">
                 <TextBlock Text="{Binding StatusMessage}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
             </Border>
         </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </DockPanel>
 </UserControl>

@@ -4,33 +4,34 @@
              x:Class="ClamAVGui.App.Views.MonitoringView"
              x:DataType="vm:MonitoringViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
-                <TextBlock Text="Real-Time File Protection" FontSize="26" FontWeight="Bold"/>
-                <TextBlock Text="Scans files on creation or modification inside watched directories." FontSize="13" Opacity="0.7"/>
+                <TextBlock Text="Folder monitoring" FontSize="26" FontWeight="Bold"/>
+                <TextBlock Text="Scan new and changed files while the app is running. Stop monitoring to edit the rules." FontSize="13" Opacity="0.7"/>
             </StackPanel>
 
             <!-- Toggle Banner -->
             <Border Classes="clamav-card">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                        <TextBlock Text="Real-Time Directory Watcher" FontWeight="SemiBold" FontSize="15"/>
-                        <TextBlock Text="Monitors specified directories and initiates background scans for altered files." FontSize="12" Opacity="0.75"/>
+                        <TextBlock Text="Folder watcher" FontWeight="SemiBold" FontSize="15"/>
+                        <TextBlock TextWrapping="Wrap" Text="Subfolders are included. App data is excluded automatically." FontSize="12" Opacity="0.75"/>
                     </StackPanel>
-                    <ToggleSwitch Grid.Column="1" IsChecked="{Binding IsMonitoringActive}" Command="{Binding ToggleMonitoringCommand}" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="clamav-primary" Content="Start monitoring" IsVisible="{Binding !IsMonitoringActive}" Command="{Binding ToggleMonitoringCommand}"/>
+                    <Button Grid.Column="1" Classes="clamav-secondary" Content="Stop monitoring" IsVisible="{Binding IsMonitoringActive}" Command="{Binding ToggleMonitoringCommand}"/>
                 </Grid>
             </Border>
 
             <!-- Actions Bar -->
             <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button Classes="clamav-secondary" Content="📁 Add Folder to Watch" Command="{Binding AddMonitoredFolderCommand}"/>
-                <Button Classes="clamav-secondary" Content="🚫 Add Exclusion" Command="{Binding AddExcludedFolderCommand}"/>
-                <Button Classes="clamav-secondary" Content="📥 Export Activity Log" Command="{Binding ExportLogCommand}"/>
+                <Button Classes="clamav-secondary" Content="Add folder" IsEnabled="{Binding CanEditRules}" Command="{Binding AddMonitoredFolderCommand}"/>
+                <Button Classes="clamav-secondary" Content="Add exclusion" IsEnabled="{Binding CanEditRules}" Command="{Binding AddExcludedFolderCommand}"/>
+                <Button Classes="clamav-secondary" Content="Export activity log" Command="{Binding ExportLogCommand}"/>
             </StackPanel>
 
             <!-- Folders and Exclusions Grid -->
-            <Grid ColumnDefinitions="*,*">
+            <Grid ColumnDefinitions="*,*" IsEnabled="{Binding CanEditRules}">
                 <!-- Monitored Paths -->
                 <Border Grid.Column="0" Classes="clamav-card" Padding="0" Margin="0,0,10,0" MinHeight="180">
                     <DockPanel>
@@ -39,7 +40,7 @@
                         </Border>
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" Spacing="6" IsVisible="{Binding !MonitoredPaths.Count}">
                             <PathIcon Data="{StaticResource IconMonitoring}" Width="32" Height="32" Foreground="{DynamicResource SystemControlForegroundBaseLowBrush}" Opacity="0.4" HorizontalAlignment="Center" />
-                            <TextBlock Text="No directories added. Click 'Add Folder to Watch'." Opacity="0.5" FontSize="12" HorizontalAlignment="Center" />
+                            <TextBlock Text="Add a folder to get started." Opacity="0.5" FontSize="12" HorizontalAlignment="Center" />
                         </StackPanel>
                         <ListBox ItemsSource="{Binding MonitoredPaths}" Background="Transparent" IsVisible="{Binding MonitoredPaths.Count}">
                             <ListBox.ItemTemplate>
@@ -84,27 +85,46 @@
                 </Border>
             </Grid>
 
+            <Border Classes="clamav-card" IsEnabled="{Binding CanEditRules}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="File filters" FontWeight="SemiBold"/>
+                    <TextBlock Text="Leave empty to scan all file types. Add one pattern at a time." FontSize="12" Opacity="0.75"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Text="{Binding NewFilterText}" Watermark="*.pdf or .zip" AutomationProperties.Name="File filter"/>
+                        <Button Grid.Column="1" Margin="10,0,0,0" Classes="clamav-secondary" Content="Add filter" Command="{Binding AddFilterCommand}"/>
+                    </Grid>
+                    <ListBox ItemsSource="{Binding Filters}" IsVisible="{Binding Filters.Count}" MaxHeight="150">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="clamav-secondary" Content="Remove" Tag="{Binding}" Click="OnRemoveFilterClick" Padding="8,4"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+            </Border>
+
             <!-- Activity Stream -->
             <Border Classes="clamav-card" Padding="0" MinHeight="180">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
-                        <TextBlock Text="Live Monitoring Event Stream" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                        <TextBlock Text="Recent activity · last 500 entries" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                     </Border>
-                    <ScrollViewer MaxHeight="240" Margin="16">
-                        <Panel>
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" Spacing="6" IsVisible="{Binding !LogEntries.Count}">
-                                <PathIcon Data="{StaticResource IconMonitoring}" Width="32" Height="32" Foreground="{DynamicResource SystemControlForegroundBaseLowBrush}" Opacity="0.4" HorizontalAlignment="Center" />
-                                <TextBlock Text="No activity. Enable monitoring to start logging events." Opacity="0.5" FontSize="12" HorizontalAlignment="Center" />
-                            </StackPanel>
-                            <ListBox ItemsSource="{Binding LogEntries}" Background="Transparent" IsVisible="{Binding LogEntries.Count}">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}" FontFamily="Monospace" FontSize="11" Margin="0,2"/>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Panel>
-                    </ScrollViewer>
+                    <Panel>
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" Spacing="6" IsVisible="{Binding !LogEntries.Count}">
+                            <PathIcon Data="{StaticResource IconMonitoring}" Width="32" Height="32" Foreground="{DynamicResource SystemControlForegroundBaseLowBrush}" Opacity="0.4" HorizontalAlignment="Center" />
+                            <TextBlock Text="No activity. Enable monitoring to start logging events." Opacity="0.5" FontSize="12" HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <ListBox MaxHeight="240" ItemsSource="{Binding LogEntries}" Background="Transparent" IsVisible="{Binding LogEntries.Count}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontFamily="Monospace" FontSize="11" Margin="0,2"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Panel>
                 </DockPanel>
             </Border>
         </StackPanel>
