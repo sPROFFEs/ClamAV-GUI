@@ -9,6 +9,11 @@
   ClamAV-GUI
 </h1>
 
+> **Modified review build** — This copy adds concurrent scan targets, network paths,
+> saved targets, filename truncation and optional portable Windows storage.
+> See [the scan guide](docs/SCAN_TARGETS.md) and [the change summary](CHANGE_SUMMARY.md).
+> The upstream install links below install upstream releases and do not include these changes.
+
 [![CI](https://github.com/sPROFFEs/ClamAV-GUI/actions/workflows/ci.yml/badge.svg)](https://github.com/sPROFFEs/ClamAV-GUI/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/sPROFFEs/ClamAV-GUI?include_prereleases)](https://github.com/sPROFFEs/ClamAV-GUI/releases)
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE.md)
@@ -58,7 +63,7 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 ## Features
 
-- **Manual Scanning**: Scan single files or recursive directories with live progress tracking, threat highlighting, and 1-click quarantine.
+- **Manual Scanning**: Scan files and recursive directories with live progress tracking, threat highlighting, and 1-click quarantine. Add multiple targets to run up to four scans concurrently.
 - **Quick Scan Preset**: Scan your User / Downloads directory with one click.
 - **Virus Definitions Updater**: Integrated `freshclam` updates with live logs, status metrics, and cancellation support.
 - **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
@@ -67,6 +72,12 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 - **Scheduled Scans**: Configure daily scans with Windows Task Scheduler.
 - **Diagnostics & Health Check**: Automatic validation of engine components, socket connections, and privacy-redacted diagnostic export.
 - **Auto-Detection**: Auto-detects system ClamAV binaries across `$PATH` and standard platform directories in one click.
+
+### Scanning network drives
+
+Open **Scan**, add local files or folders, mapped drives, or UNC paths such as `\\server\share`, then select **Scan all targets**. Use **Remove** to take a target off the list. The scanner uses the access available to the account running the app. Connect to the share first and ensure that account has read permission. A daemon backend must also be able to access the paths on its own host. Network access failures are included in the scan report.
+
+The target list is saved automatically and restored at startup, including disconnected shares. Long paths are shortened with an ellipsis; hover over a path to see it in full. Use the Windows portable launcher to keep application data beside the portable app.
 
 ### Scan reports and retention
 

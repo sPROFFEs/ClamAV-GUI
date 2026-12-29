@@ -143,11 +143,13 @@ public sealed class ClamAvScanner : IClamAvScanner
 
         _logger.LogInformation("Starting scan with backend {BackendKind}", selectedBackend.Kind);
         var useVault = request.MoveToQuarantine && _quarantineService != null;
-        var result = await selectedBackend.ScanAsync(useVault ? request with { MoveToQuarantine = false } : request,
-            progress, cancellationToken);
+        var backendRequest = useVault ? request with { MoveToQuarantine = false } : request;
+        var result = request.Targets.Count > 1
+            ? await MultiTargetScan.RunAsync(selectedBackend, backendRequest, progress, cancellationToken)
+            : await selectedBackend.ScanAsync(backendRequest, progress, cancellationToken);
 
         // All automatic moves go through the vault so files can be found, restored and expired.
-        if (useVault && result.Detections.Count > 0)
+        if (useVault && result.Verdict != ScanVerdict.Cancelled && result.Detections.Count > 0)
         {
             var errors = result.Errors.ToList();
             foreach (var threat in result.Detections.DistinctBy(item => item.FilePath))

@@ -1,0 +1,32 @@
+# Change summary for upstream review
+
+Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. This is an unofficial review build.
+
+## Changes
+
+- Added a target list to the Avalonia Scan page. Users can add files, folders, mapped drives and UNC paths, remove entries, and start the whole list.
+- Added a bounded parallel runner for up to four targets. It aggregates progress, statistics, detections and errors and handles cancellation. Automatic quarantine is skipped for a cancelled batch.
+- Added automatic persistence of the on-demand target list in `scan-targets.json`. Saved network paths are retained while disconnected.
+- Constrained scan paths and status text to the available width with ellipses and hover tooltips.
+- Added optional Windows portable storage through `CLAMAV_GUI_PORTABLE_ROOT` and a launcher and publishing instructions.
+- Updated the README and added the scan guide and portable packaging instructions.
+
+## Main files
+
+| Area | Files |
+| --- | --- |
+| Scan UI | `src/ClamAVGui.App/Views/ScanView.axaml`, `.axaml.cs` |
+| View models | `src/ClamAVGui.App/ViewModels/ScanViewModel.cs`, `MainViewModel.cs` |
+| Scanning | `src/ClamAVGui.Core/Scanning/ScanServices.cs`, `MultiTargetScan.cs` |
+| Persistence | `src/ClamAVGui.Core/Services/ScanTargetStore.cs` |
+| Portable mode | `src/ClamAVGui.Platform.Windows/WindowsPlatformServices.cs`, `packaging/windows-portable/` |
+| Tests | `tests/ClamAVGui.Core.Tests/MultiTargetScanTests.cs`, `ScanTargetStoreTests.cs` |
+| Documentation | `README.md`, `docs/SCAN_TARGETS.md`, this file |
+
+## Verification
+
+The Avalonia application built successfully. The new concurrency, cancellation and target persistence tests passed. An earlier full-suite run passed 38 tests and failed one existing quarantine test when Windows blocked its test file as potentially unwanted software. Live network-share scanning and interactive layout behavior have not been verified on a network share or by manual UI testing.
+
+The Windows x64 portable build was published with the .NET runtime and Avalonia dependencies. It includes ClamAV 1.5.5 runtime files and matching upstream source archive. ClamAV engine archives were checked against GitHub release SHA-256 digests. Signature databases were copied from the locally installed ClamAV database. Review and update signatures before use.
+
+The legacy WPF project remains unchanged. Portable mode is Windows-only. The portable package is unsigned.

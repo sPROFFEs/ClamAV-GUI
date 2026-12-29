@@ -105,6 +105,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public async Task InitializeAsync()
     {
+        await Scan.LoadTargetsAsync();
         await Dashboard.RefreshAsync();
         await Settings.LoadSettingsAsync();
         await History.LoadHistoryAsync();

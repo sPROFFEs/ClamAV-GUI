@@ -11,17 +11,21 @@ namespace ClamAVGui.Platform.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsPlatformService : IPlatformService
 {
+    private static string? PortableRoot =>
+        Environment.GetEnvironmentVariable("CLAMAV_GUI_PORTABLE_ROOT") is { Length: > 0 } root
+            ? Path.GetFullPath(root) : null;
+
     public PlatformKind Platform => PlatformKind.Windows;
     public string Architecture => RuntimeInformation.OSArchitecture.ToString();
 
     public string UserDataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClamAVGui");
+        PortableRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClamAVGui");
 
     public string UserCacheDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClamAVGui", "Cache");
+        Path.Combine(UserDataDirectory, "Cache");
 
     public string RuntimeDirectory =>
-        Path.Combine(Path.GetTempPath(), "ClamAVGui");
+        PortableRoot is null ? Path.Combine(Path.GetTempPath(), "ClamAVGui") : Path.Combine(UserDataDirectory, "Runtime");
 
     public PlatformCapabilities Capabilities => new()
     {

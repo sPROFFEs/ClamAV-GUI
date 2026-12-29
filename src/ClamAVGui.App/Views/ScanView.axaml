@@ -1,10 +1,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ClamAVGui.App.ViewModels"
+             xmlns:models="using:ClamAVGui.Core.Models"
              x:Class="ClamAVGui.App.Views.ScanView"
              x:DataType="vm:ScanViewModel">
-    <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+    <ScrollViewer Margin="36,28" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Antivirus Scanner" FontSize="26" FontWeight="Bold"/>
@@ -17,14 +18,31 @@
                     <TextBlock Text="Target Selection" FontWeight="SemiBold" FontSize="16"/>
 
                     <!-- Action Bar -->
-                    <TextBox Text="{Binding SelectedTargetPath}" Watermark="File or folder path"
+                    <TextBox Text="{Binding SelectedTargetPath}" Watermark="File, folder, or network path (e.g. \server\share)"
                              AutomationProperties.Name="Scan target path" IsEnabled="{Binding !IsScanning}"/>
                     <WrapPanel IsEnabled="{Binding !IsScanning}">
-                        <Button Classes="clamav-primary" Content="Scan path" Command="{Binding ScanSelectedTargetCommand}" Margin="0,0,8,8"/>
-                        <Button Classes="clamav-secondary" Content="Choose file…" Command="{Binding BrowseFileCommand}" Margin="0,0,8,8"/>
-                        <Button Classes="clamav-secondary" Content="Choose folder…" Command="{Binding BrowseFolderCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add path" Command="{Binding AddPathCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add files…" Command="{Binding BrowseFileCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add folder…" Command="{Binding BrowseFolderCommand}" Margin="0,0,8,8"/>
                         <Button Classes="clamav-secondary" Content="Quick scan" Command="{Binding QuickScanHomeCommand}" Margin="0,0,8,8"/>
                     </WrapPanel>
+
+                    <TextBlock Text="Scan targets" FontWeight="SemiBold"/>
+                    <TextBlock Text="Add local folders, mapped drives, or UNC paths such as \\server\share. Up to four targets run at once."
+                               TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                    <ItemsControl ItemsSource="{Binding Targets}" IsEnabled="{Binding !IsScanning}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:ScanTarget">
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                    <TextBlock Text="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding Path}" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="Remove" Margin="8,0,0,0"
+                                            Click="OnRemoveTargetClick" Tag="{Binding}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="clamav-primary" Content="Scan all targets" Command="{Binding ScanSelectedTargetCommand}" IsEnabled="{Binding !IsScanning}"/>
 
                     <!-- Advanced Scan Settings -->
                     <StackPanel Spacing="8" Margin="0,6,0,0">
@@ -43,8 +61,10 @@
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="{Binding ScanVerdictText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"/>
-                            <TextBlock Text="{Binding CurrentScanningFile}" FontSize="12" TextTrimming="CharacterEllipsis" Opacity="0.7" FontFamily="Monospace"/>
+                            <TextBlock Text="{Binding ScanVerdictText}" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding ScanVerdictText}" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Text="{Binding CurrentScanningFile}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding CurrentScanningFile}" Opacity="0.7" FontFamily="Monospace"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <TextBlock Text="{Binding ScannedFilesCount, StringFormat='Files scanned: {0}'}" FontSize="12" Opacity="0.75"/>
@@ -74,13 +94,21 @@
                                    Opacity="0.5" FontSize="13" HorizontalAlignment="Center" />
                     </StackPanel>
 
-                    <ListBox ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}">
+                    <ListBox ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:DisplayScanResult">
                                 <Grid ColumnDefinitions="*,Auto,Auto" Margin="8,4">
-                                    <TextBlock Grid.Column="0" Text="{Binding FilePath}" TextTrimming="CharacterEllipsis" FontFamily="Monospace" FontSize="12" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="0" Text="{Binding FilePath}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding FilePath}" FontFamily="Monospace" FontSize="12" VerticalAlignment="Center"/>
                                     <Border Grid.Column="1" Background="{Binding Status, Converter={StaticResource InfectedToBrushConverter}}" CornerRadius="4" Padding="8,3" Margin="12,0">
-                                        <TextBlock Text="{Binding Status}" Foreground="White" FontWeight="Bold" FontSize="11"/>
+                                        <TextBlock Text="{Binding Status}" MaxWidth="160" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Status}" Foreground="White" FontWeight="Bold" FontSize="11"/>
                                     </Border>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                         <Button Classes="clamav-danger" Content="Quarantine"

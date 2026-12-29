@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
+using ClamAVGui.Core.Services;
 using ClamAVGui.Platform.Interfaces;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,6 +25,7 @@ public sealed partial class ScanViewModel : ViewModelBase
     private readonly ISettingsService _settingsService;
     private readonly IQuarantineService _quarantineService;
     private readonly INotificationService _notificationService;
+    private readonly ScanTargetStore _targetStore;
     private CancellationTokenSource? _scanCts;
 
     [ObservableProperty]
@@ -54,6 +56,7 @@ public sealed partial class ScanViewModel : ViewModelBase
     private bool _moveToQuarantine;
 
     public ObservableCollection<DisplayScanResult> Results { get; } = new();
+    public ObservableCollection<ScanTarget> Targets { get; } = new();
 
     public ScanViewModel(
         IScanCoordinator scanCoordinator,
@@ -71,46 +74,119 @@ public sealed partial class ScanViewModel : ViewModelBase
         _settingsService = settingsService;
         _quarantineService = quarantineService;
         _notificationService = notificationService;
+        _targetStore = new ScanTargetStore(platformService.UserDataDirectory);
+    }
+
+    public async Task LoadTargetsAsync()
+    {
+        try
+        {
+            var saved = await _targetStore.LoadAsync();
+            Targets.Clear();
+            foreach (var target in saved)
+            {
+                if (target == null || string.IsNullOrWhiteSpace(target.Path) ||
+                    !Path.IsPathFullyQualified(target.Path) || !Enum.IsDefined(target.Type)) continue;
+                // Keep disconnected network targets so they can be used when the share returns.
+                AddTarget(target.Path, target.Type);
+            }
+        }
+        catch (Exception ex)
+        {
+            await _notificationService.ShowAsync("Scan targets", $"Could not load saved targets: {ex.Message}", NotificationSeverity.Warning);
+        }
+    }
+
+    private async Task SaveTargetsAsync()
+    {
+        try
+        {
+            await _targetStore.SaveAsync(Targets.ToArray());
+        }
+        catch (Exception ex)
+        {
+            await _notificationService.ShowAsync("Scan targets", $"Could not save targets: {ex.Message}", NotificationSeverity.Warning);
+        }
+    }
+
+    private void AddTarget(string path, ScanTargetType type)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!Targets.Any(t => string.Equals(t.Path, fullPath, comparison)))
+            Targets.Add(new ScanTarget { Path = fullPath, Type = type });
     }
 
     [RelayCommand]
     public async Task BrowseFileAsync()
     {
-        var file = await _fileDialogService.SelectFileAsync("Select File to Scan");
-        if (!string.IsNullOrWhiteSpace(file))
-        {
-            SelectedTargetPath = file;
-            await StartScanAsync(file, ScanTargetType.File);
-        }
+        var files = await _fileDialogService.SelectFilesAsync("Add files to scan");
+        foreach (var file in files) AddTarget(file, ScanTargetType.File);
+        if (files.Count > 0) await SaveTargetsAsync();
     }
 
     [RelayCommand]
     public async Task BrowseFolderAsync()
     {
-        var folder = await _fileDialogService.SelectFolderAsync("Select Folder to Scan");
+        var folder = await _fileDialogService.SelectFolderAsync("Add folder to scan");
         if (!string.IsNullOrWhiteSpace(folder))
         {
-            SelectedTargetPath = folder;
-            await StartScanAsync(folder, ScanTargetType.Directory);
+            AddTarget(folder, ScanTargetType.Directory);
+            await SaveTargetsAsync();
         }
+    }
+
+    [RelayCommand]
+    public async Task AddPathAsync()
+    {
+        var path = SelectedTargetPath.Trim();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            // Network path checks can take time. Keep them off the UI thread.
+            var fullPath = Path.GetFullPath(path);
+            // Windows may reject attribute queries for a UNC share root.
+            var isShareRoot = OperatingSystem.IsWindows() && fullPath.StartsWith(@"\\") &&
+                !fullPath.StartsWith(@"\\?\") &&
+                fullPath.TrimEnd('\\', '/').Equals(Path.GetPathRoot(fullPath)?.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            if (isShareRoot)
+                AddTarget(fullPath, ScanTargetType.Directory);
+            else
+            {
+                var attributes = await Task.Run(() => File.GetAttributes(fullPath));
+                AddTarget(fullPath, attributes.HasFlag(FileAttributes.Directory)
+                    ? ScanTargetType.Directory : ScanTargetType.File);
+            }
+            SelectedTargetPath = string.Empty;
+            ScanVerdictText = string.Empty;
+            await SaveTargetsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            ScanVerdictText = $"Cannot access '{path}': {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    public async Task RemoveTargetAsync(ScanTarget? target)
+    {
+        if (target != null && Targets.Remove(target)) await SaveTargetsAsync();
     }
 
     [RelayCommand]
     public async Task ScanSelectedTargetAsync()
     {
-        var path = SelectedTargetPath.Trim();
-        if (Directory.Exists(path))
+        if (!string.IsNullOrWhiteSpace(SelectedTargetPath))
         {
-            await StartScanAsync(Path.GetFullPath(path), ScanTargetType.Directory);
+            await AddPathAsync();
+            if (!string.IsNullOrWhiteSpace(SelectedTargetPath)) return;
         }
-        else if (File.Exists(path))
+        if (Targets.Count == 0)
         {
-            await StartScanAsync(Path.GetFullPath(path), ScanTargetType.File);
+            ScanVerdictText = "Add at least one file or folder to scan.";
+            return;
         }
-        else
-        {
-            ScanVerdictText = "Enter an existing file or folder path.";
-        }
+        await StartScanAsync(Targets.ToArray());
     }
 
     [RelayCommand]
@@ -119,7 +195,6 @@ public sealed partial class ScanViewModel : ViewModelBase
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var downloads = Path.Combine(home, "Downloads");
         var target = Directory.Exists(downloads) ? downloads : home;
-        SelectedTargetPath = target;
         await StartScanAsync(target, ScanTargetType.Directory);
     }
 
@@ -158,12 +233,16 @@ public sealed partial class ScanViewModel : ViewModelBase
         }
     }
 
-    public async Task StartScanAsync(string targetPath, ScanTargetType targetType, ScanOrigin origin = ScanOrigin.OnDemand)
+    public Task StartScanAsync(string targetPath, ScanTargetType targetType, ScanOrigin origin = ScanOrigin.OnDemand)
+        => string.IsNullOrWhiteSpace(targetPath) ? Task.CompletedTask
+            : StartScanAsync([new ScanTarget { Path = targetPath, Type = targetType }], origin);
+
+    private async Task StartScanAsync(IReadOnlyList<ScanTarget> targets, ScanOrigin origin = ScanOrigin.OnDemand)
     {
-        if (IsScanning || string.IsNullOrWhiteSpace(targetPath)) return;
+        if (IsScanning || targets.Count == 0) return;
 
         IsScanning = true;
-        SelectedTargetPath = targetPath;
+        var targetPath = string.Join(", ", targets.Select(t => t.Path));
         Results.Clear();
         CurrentSummary = null;
         ScanVerdictText = "Scanning in progress...";
@@ -186,7 +265,7 @@ public sealed partial class ScanViewModel : ViewModelBase
         var request = new ScanRequest
         {
             Origin = origin,
-            Targets = new[] { new ScanTarget { Path = targetPath, Type = targetType } },
+            Targets = targets,
             Profile = profile,
             MoveToQuarantine = MoveToQuarantine || settings.MoveToQuarantine,
             QuarantineDirectory = settings.CustomQuarantinePath ?? Path.Combine(_platformService.UserDataDirectory, "Quarantine")
@@ -222,7 +301,7 @@ public sealed partial class ScanViewModel : ViewModelBase
             {
                 ScanVerdict.Clean => "Scan complete. No threats found.",
                 ScanVerdict.Infected => $"Threats detected. Found {result.Detections.Count} infected item(s).",
-                ScanVerdict.Cancelled => "Scan Cancelled.",
+                ScanVerdict.Cancelled => $"Scan cancelled. Some targets may be incomplete. {result.Detections.Count} threat(s) detected.",
                 _ => $"Scan failed (exit code {result.ExitCode}). {string.Join(" ", result.Errors.Take(3))}"
             };
             if (result.Verdict == ScanVerdict.Infected && result.Errors.Count > 0)

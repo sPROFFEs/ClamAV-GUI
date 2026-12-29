@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using ClamAVGui.App.ViewModels;
+using ClamAVGui.Core.Models;
 
 namespace ClamAVGui.App.Views;
 
@@ -9,6 +10,12 @@ public partial class ScanView : UserControl
     public ScanView()
     {
         InitializeComponent();
+    }
+
+    private async void OnRemoveTargetClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ScanTarget target } && DataContext is ScanViewModel vm)
+            await vm.RemoveTargetAsync(target);
     }
 
     private void OnQuarantineClick(object? sender, RoutedEventArgs e)
