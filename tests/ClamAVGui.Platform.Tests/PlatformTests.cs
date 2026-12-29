@@ -23,6 +23,22 @@ public class PlatformTests
     }
 
     [Fact]
+    public void LinuxQuickScanUsesLocalizedDownloadsDirectory()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var downloads = root.CreateSubdirectory("Mis descargas");
+            var config = Path.Combine(root.FullName, "user-dirs.dirs");
+            Assert.Equal(Path.Combine(root.FullName, "Downloads"),
+                LinuxPlatformService.ResolveDownloadsDirectory(root.FullName, config));
+            File.WriteAllText(config, "XDG_DOWNLOAD_DIR=\"$HOME/Mis descargas\"");
+            Assert.Equal(downloads.FullName, LinuxPlatformService.ResolveDownloadsDirectory(root.FullName, config));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task LinuxLocatorFindsOfflineSignaturesUnderTheScannerPrefix()
     {
         var prefix = Path.Combine(Path.GetTempPath(), "clamav-prefix-" + Guid.NewGuid().ToString("N"));

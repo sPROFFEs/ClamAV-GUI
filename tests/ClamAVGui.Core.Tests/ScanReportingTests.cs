@@ -49,6 +49,7 @@ public class ScanReportingTests
             var report = Assert.IsType<ScanReport>(Assert.Single(await history.LoadHistoryAsync()).Report);
             Assert.Equal(ScanOrigin.Scheduled, report.Origin);
             Assert.Equal(entry.ThreatName, Assert.Single(report.Detections).ThreatName);
+            Assert.True(report.Detections[0].Quarantined);
             sink.Verify(value => value.WriteAsync(It.Is<ScanReport>(value => value.Verdict == ScanVerdict.Infected),
                 It.IsAny<CancellationToken>()), Times.Once);
 

@@ -20,15 +20,6 @@ public enum NotificationSeverity
     ThreatDetected
 }
 
-public enum TrayStatus
-{
-    Idle,
-    Scanning,
-    Updating,
-    ThreatDetected,
-    Error
-}
-
 public sealed record ScheduledScan
 {
     public required string Id { get; init; }
@@ -66,6 +57,7 @@ public interface IPlatformService
     PlatformKind Platform { get; }
     string Architecture { get; }
     string UserDataDirectory { get; }
+    string DownloadsDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     string UserCacheDirectory { get; }
     string RuntimeDirectory { get; }
     PlatformCapabilities Capabilities { get; }
@@ -75,7 +67,7 @@ public interface IPlatformService
 public interface IFileSystemMonitor : IAsyncDisposable
 {
     bool IsMonitoring { get; }
-    event Action<string>? FileDetected;
+    Func<IReadOnlyList<string>, CancellationToken, Task>? ScanBatchAsync { get; set; }
     event Action<string>? LogMessage;
     Task StartAsync(IEnumerable<string> paths, IEnumerable<string> filters, IEnumerable<string> exclusions, CancellationToken cancellationToken = default);
     Task StopAsync(CancellationToken cancellationToken = default);
@@ -98,14 +90,6 @@ public interface ISchedulerService
 public interface INotificationService
 {
     Task ShowAsync(string title, string message, NotificationSeverity severity = NotificationSeverity.Information, CancellationToken cancellationToken = default);
-}
-
-public interface ITrayService
-{
-    void Initialize();
-    void SetStatus(TrayStatus status);
-    void Show();
-    void Hide();
 }
 
 public interface IFileDialogService

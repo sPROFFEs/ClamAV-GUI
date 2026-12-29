@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
+using ClamAVGui.Core.Quarantine;
 using ClamAVGui.Platform.Interfaces;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,13 +11,21 @@ namespace ClamAVGui.App.ViewModels;
 public sealed partial class MonitoringViewModel : ViewModelBase
 {
     private readonly IFileSystemMonitor _monitor;
+    private readonly IPlatformService _platform;
     private readonly IScanCoordinator _scanCoordinator;
     private readonly ISettingsService _settingsService;
     private readonly IFileDialogService _fileDialogService;
     private readonly INotificationService _notificationService;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditRules))]
     private bool _isMonitoringActive;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditRules))]
+    private bool _isChangingState;
+
+    public bool CanEditRules => !IsMonitoringActive && !IsChangingState;
 
     [ObservableProperty]
     private string _newFilterText = string.Empty;
@@ -28,68 +37,61 @@ public sealed partial class MonitoringViewModel : ViewModelBase
 
     public MonitoringViewModel(
         IFileSystemMonitor monitor,
+        IPlatformService platform,
         IScanCoordinator scanCoordinator,
         ISettingsService settingsService,
         IFileDialogService fileDialogService,
         INotificationService notificationService)
     {
         _monitor = monitor;
+        _platform = platform;
         _scanCoordinator = scanCoordinator;
         _settingsService = settingsService;
         _fileDialogService = fileDialogService;
         _notificationService = notificationService;
 
-        _monitor.LogMessage += msg =>
-        {
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {msg}");
-            });
-        };
+        _monitor.LogMessage += Log;
+        _monitor.ScanBatchAsync = ScanBatchAsync;
+    }
 
-        _monitor.FileDetected += async file =>
+    private void Log(string message)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] File event: {file}");
-            });
+            if (LogEntries.Count >= 500) LogEntries.RemoveAt(LogEntries.Count - 1);
+            LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {message}");
+        });
+    }
 
-            try
+    private async Task ScanBatchAsync(IReadOnlyList<string> files, CancellationToken token)
+    {
+        var settings = await _settingsService.LoadSettingsAsync(token);
+        var targets = files.Where(file => !QuarantineService.IsManagedFile(settings.CustomQuarantinePath, file))
+            .Select(file => new ScanTarget { Path = file, Type = ScanTargetType.File }).ToArray();
+        if (targets.Length == 0) return;
+
+        var result = await _scanCoordinator.QueueAsync(new ScanRequest
+        {
+            Origin = ScanOrigin.Monitoring,
+            Targets = targets,
+            Profile = new ScanProfile
             {
-                var settings = await _settingsService.LoadSettingsAsync();
-                var req = new ScanRequest
-                {
-                    Origin = ScanOrigin.Monitoring,
-                    Targets = new[] { new ScanTarget { Path = file, Type = ScanTargetType.File } },
-                    Profile = new ScanProfile { Recursive = false },
-                    MoveToQuarantine = settings.MoveToQuarantine
-                };
-                var result = await _scanCoordinator.QueueAsync(req);
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (result.Verdict == ScanVerdict.Infected)
-                    {
-                        LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] THREAT FOUND: {file} - {result.Detections.FirstOrDefault()?.ThreatName}");
-                        _notificationService.ShowAsync("Threat Detected!", $"Threat found in {file}", NotificationSeverity.ThreatDetected);
-                    }
-                    else if (result.Verdict == ScanVerdict.Clean)
-                    {
-                        LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] Clean: {file}");
-                    }
-                    else
-                    {
-                        LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] Scan {result.Verdict.ToString().ToLowerInvariant()}: {file}. {result.Errors.FirstOrDefault()}");
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    LogEntries.Insert(0, $"[{DateTime.Now:HH:mm:ss}] Scan error for {file}: {ex.Message}");
-                });
-            }
-        };
+                Recursive = false,
+                HeuristicAlerts = settings.HeuristicAlerts,
+                ScanEncryptedArchives = settings.ScanEncrypted,
+                LeaveTemps = settings.LeaveTemps
+            },
+            MoveToQuarantine = settings.MoveToQuarantine
+        }, cancellationToken: token);
+
+        foreach (var threat in result.Detections)
+            Log($"{(threat.Quarantined ? "Quarantined" : "Threat found")} · {threat.ThreatName} · {threat.FilePath}");
+        if (result.Verdict == ScanVerdict.Infected || result.Detections.Count > 0)
+            await _notificationService.ShowAsync("Threat detected", "Review the folder scan in Protection history.", NotificationSeverity.ThreatDetected);
+
+        if (result.ReportSaveError != null) Log(result.ReportSaveError);
+        var summary = targets.Length == 1 ? targets[0].Path : $"{targets.Length} files";
+        Log($"{result.Verdict} · {summary} {result.Errors.FirstOrDefault()}");
     }
 
     [RelayCommand]
@@ -97,19 +99,31 @@ public sealed partial class MonitoringViewModel : ViewModelBase
     {
         var s = await _settingsService.LoadSettingsAsync();
         MonitoredPaths.Clear();
-        foreach (var p in s.MonitoredPaths) MonitoredPaths.Add(p);
+        foreach (var p in s.MonitoredPaths ?? []) MonitoredPaths.Add(p);
 
         ExcludedPaths.Clear();
-        foreach (var e in s.MonitoringExclusions) ExcludedPaths.Add(e);
+        foreach (var e in s.MonitoringExclusions ?? []) ExcludedPaths.Add(e);
 
         Filters.Clear();
-        foreach (var f in s.MonitoringFilters) Filters.Add(f);
+        foreach (var f in s.MonitoringFilters ?? []) Filters.Add(f);
     }
 
     [RelayCommand]
     public async Task ToggleMonitoringAsync()
     {
-        if (IsMonitoringActive)
+        IsChangingState = true;
+        try { await ToggleCoreAsync(); }
+        catch (Exception ex)
+        {
+            IsMonitoringActive = _monitor.IsMonitoring;
+            await _notificationService.ShowAsync("Monitoring", ex.Message, NotificationSeverity.Error);
+        }
+        finally { IsChangingState = false; }
+    }
+
+    private async Task ToggleCoreAsync()
+    {
+        if (_monitor.IsMonitoring)
         {
             await _monitor.StopAsync();
             IsMonitoringActive = false;
@@ -122,12 +136,16 @@ public sealed partial class MonitoringViewModel : ViewModelBase
                 return;
             }
 
-            await _monitor.StartAsync(MonitoredPaths, Filters, ExcludedPaths);
+            var paths = MonitoredPaths.ToArray();
+            var filters = Filters.ToArray();
+            var exclusions = ExcludedPaths.Append(_platform.UserDataDirectory).ToArray();
+            await Task.Run(() => _monitor.StartAsync(paths, filters, exclusions));
             IsMonitoringActive = _monitor.IsMonitoring;
             if (IsMonitoringActive)
             {
-                await _notificationService.ShowAsync("Monitoring Active", "Real-time folder monitoring is enabled.");
+                await _notificationService.ShowAsync("Monitoring active", "New and changed files will be scanned while the app is running.");
             }
+            else await _notificationService.ShowAsync("Monitoring", "No folders could be watched. Check the activity log.", NotificationSeverity.Warning);
         }
     }
 
@@ -198,20 +216,33 @@ public sealed partial class MonitoringViewModel : ViewModelBase
     [RelayCommand]
     public async Task ExportLogAsync()
     {
-        var path = await _fileDialogService.SaveFileAsync("Export Monitoring Log", $"ClamAV_Monitoring_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log");
-        if (!string.IsNullOrWhiteSpace(path))
+        try
         {
-            await File.WriteAllLinesAsync(path, LogEntries);
-            await _notificationService.ShowAsync("Export Complete", "Monitoring log exported.");
+            var path = await _fileDialogService.SaveFileAsync("Export monitoring log", $"ClamAV_Monitoring_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log");
+            if (string.IsNullOrWhiteSpace(path)) return;
+            await File.WriteAllLinesAsync(path, LogEntries.ToArray());
+            await _notificationService.ShowAsync("Export complete", "Monitoring log exported.");
+        }
+        catch (Exception ex)
+        {
+            await _notificationService.ShowAsync("Export failed", ex.Message, NotificationSeverity.Error);
         }
     }
 
     private async Task SaveSettingsAsync()
     {
-        var s = await _settingsService.LoadSettingsAsync();
-        s.MonitoredPaths = MonitoredPaths.ToList();
-        s.MonitoringExclusions = ExcludedPaths.ToList();
-        s.MonitoringFilters = Filters.ToList();
-        await _settingsService.SaveSettingsAsync(s);
+        try
+        {
+            var s = await _settingsService.LoadSettingsAsync();
+            s.MonitoredPaths = MonitoredPaths.ToList();
+            s.MonitoringExclusions = ExcludedPaths.ToList();
+            s.MonitoringFilters = Filters.ToList();
+            await _settingsService.SaveSettingsAsync(s);
+        }
+        catch (Exception ex)
+        {
+            await LoadSettingsAsync();
+            await _notificationService.ShowAsync("Cannot save monitoring rules", ex.Message, NotificationSeverity.Error);
+        }
     }
 }

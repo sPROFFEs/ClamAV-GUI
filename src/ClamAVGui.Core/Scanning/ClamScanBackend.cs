@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ClamAVGui.Core.Exceptions;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
@@ -68,7 +67,7 @@ public sealed class ClamScanBackend : IScanBackend
             arguments.Add("-r");
         }
 
-        if (request.Profile.HeuristicAlerts) arguments.Add("--heuristic-alerts=yes");
+        arguments.Add(request.Profile.HeuristicAlerts ? "--heuristic-alerts=yes" : "--heuristic-alerts=no");
         if (request.Profile.ScanEncryptedArchives) arguments.Add("--alert-encrypted=yes");
         if (request.Profile.LeaveTemps) arguments.Add("--leave-temps=yes");
         if (request.Profile.DetectPua) arguments.Add("--detect-pua=yes");
@@ -85,59 +84,7 @@ public sealed class ClamScanBackend : IScanBackend
             arguments.Add(request.QuarantineDirectory);
         }
 
-        foreach (var target in request.Targets)
-        {
-            arguments.Add(target.Path);
-        }
-
-        int scannedFilesCount = 0;
-        var stopwatch = Stopwatch.StartNew();
-
-        var processRequest = new ProcessRequest
-        {
-            FileName = installation.ClamScanPath,
-            Arguments = arguments,
-            WorkingDirectory = installation.RootDirectory
-        };
-
-        var processResult = await _processRunner.RunAsync(
-            processRequest,
-            onStdOutLine: line =>
-            {
-                var parsed = _outputParser.TryParseLine(line);
-                if (parsed.HasValue)
-                {
-                    scannedFilesCount++;
-                    progress?.Report(new ScanProgress
-                    {
-                        CurrentFile = parsed.Value.FilePath,
-                        ScannedFiles = scannedFilesCount,
-                        StatusMessage = parsed.Value.Status
-                    });
-                }
-            },
-            cancellationToken: cancellationToken);
-
-        stopwatch.Stop();
-
-        if (processResult.WasCancelled)
-        {
-            return new ScanExecutionResult
-            {
-                Verdict = ScanVerdict.Cancelled,
-                ExitCode = processResult.ExitCode,
-                Backend = Kind,
-                RawOutput = processResult.StandardOutput,
-                RawError = processResult.StandardError,
-                Duration = stopwatch.Elapsed
-            };
-        }
-
-        return _outputParser.Parse(
-            processResult.StandardOutput,
-            processResult.StandardError,
-            processResult.ExitCode,
-            Kind,
-            stopwatch.Elapsed);
+        return await ProcessScan.RunAsync(_processRunner, _outputParser, Kind,
+            installation.ClamScanPath, installation.RootDirectory, arguments, request, progress, cancellationToken);
     }
 }

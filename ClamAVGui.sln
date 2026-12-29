@@ -3,8 +3,6 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.36401.2 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClamAVGui", "ClamAVGui\ClamAVGui.csproj", "{0B452C8D-4219-4A9F-9584-D8C7A7106AC7}"
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{E5D6AFCF-CE16-4A5B-B18C-818BC9547CA1}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClamAVGui.Core", "src\ClamAVGui.Core\ClamAVGui.Core.csproj", "{038D7E02-D29C-42D4-B0F4-0AB4D8654B9C}"
@@ -31,10 +29,6 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{0B452C8D-4219-4A9F-9584-D8C7A7106AC7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{0B452C8D-4219-4A9F-9584-D8C7A7106AC7}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{0B452C8D-4219-4A9F-9584-D8C7A7106AC7}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{0B452C8D-4219-4A9F-9584-D8C7A7106AC7}.Release|Any CPU.Build.0 = Release|Any CPU
 		{038D7E02-D29C-42D4-B0F4-0AB4D8654B9C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{038D7E02-D29C-42D4-B0F4-0AB4D8654B9C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{038D7E02-D29C-42D4-B0F4-0AB4D8654B9C}.Release|Any CPU.ActiveCfg = Release|Any CPU

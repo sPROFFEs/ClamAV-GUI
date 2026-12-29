@@ -5,7 +5,7 @@
              x:Class="ClamAVGui.App.Views.QuarantineView"
              x:DataType="vm:QuarantineViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Quarantine Vault" FontSize="26" FontWeight="Bold"/>
@@ -21,11 +21,11 @@
             <Border Classes="clamav-card" Padding="0" MinHeight="250">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
-                        <Grid ColumnDefinitions="*,180,100,160,Auto">
+                        <Grid ColumnDefinitions="*,120,65,90,Auto">
                             <TextBlock Grid.Column="0" Text="Detected Item &amp; Threat" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
-                            <TextBlock Grid.Column="1" Text="Date Quarantined" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                            <TextBlock Grid.Column="1" Text="Date (UTC)" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                             <TextBlock Grid.Column="2" Text="Size" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
-                            <TextBlock Grid.Column="3" Text="Integrity SHA-256" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                            <TextBlock Grid.Column="3" Text="SHA-256" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                             <TextBlock Grid.Column="4" Text="Actions" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="10,0"/>
                         </Grid>
                     </Border>
@@ -37,17 +37,17 @@
                                    Opacity="0.5" FontSize="13" HorizontalAlignment="Center" />
                     </StackPanel>
 
-                    <ListBox ItemsSource="{Binding Items}" Background="Transparent" IsVisible="{Binding Items.Count}">
+                    <ListBox MaxHeight="490" ItemsSource="{Binding Items}" Background="Transparent" IsVisible="{Binding Items.Count}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="models:QuarantineItem">
-                                <Grid ColumnDefinitions="*,180,100,160,Auto" Margin="8,6">
+                                <Grid ColumnDefinitions="*,120,65,90,Auto" Margin="8,6">
                                     <StackPanel Grid.Column="0" Spacing="2">
-                                        <TextBlock Text="{Binding OriginalPath}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding ThreatName, StringFormat='Threat: {0}'}" Foreground="#EF4444" FontSize="11" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding OriginalPath}" ToolTip.Tip="{Binding OriginalPath}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding ThreatName, StringFormat='Threat: {0}'}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ThreatName}" Foreground="#EF4444" FontSize="11" FontWeight="SemiBold"/>
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding QuarantinedAt, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Opacity="0.75" FontSize="12" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="2" Text="{Binding FileSizeBytes, Converter={StaticResource FileSizeConverter}}" Opacity="0.8" FontSize="12" VerticalAlignment="Center"/>
-                                    <TextBlock Grid.Column="3" Text="{Binding FileHashSha256}" TextTrimming="CharacterEllipsis" FontFamily="Monospace" FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding FileHashSha256}" ToolTip.Tip="{Binding FileHashSha256}" TextTrimming="CharacterEllipsis" FontFamily="Monospace" FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
                                     <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="10,0,0,0">
                                         <Button Classes="clamav-secondary" Content="Restore"
                                                 Click="OnRestoreClick"

@@ -82,9 +82,16 @@ public sealed partial class DashboardViewModel : ViewModelBase
         DatabaseStatusText = ClamAvDatabase.Describe(databaseStatus);
         StatusText = installation != null ? DatabaseStatusText : "ClamAV engine not found";
 
-        var events = await _historyService.LoadHistoryAsync();
-        TotalScans = events.Count(e => e.EventType == "Scan" &&
-            e.Details.StartsWith("Scan completed for ", StringComparison.Ordinal));
+        IReadOnlyList<HistoryEvent> events;
+        try { events = await _historyService.LoadHistoryAsync(); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            LastUpdateTime = "History unavailable";
+            return;
+        }
+        TotalScans = events.Count(e => e.Report != null
+            ? e.Report.Verdict is ScanVerdict.Clean or ScanVerdict.Infected
+            : e.EventType == "Scan" && e.Details.StartsWith("Scan completed for ", StringComparison.Ordinal));
 
         var lastUpdate = events.FirstOrDefault(e => e.EventType == "Definitions Checked" ||
             e.EventType == "Update" && (e.Details == "Database already up to date." ||

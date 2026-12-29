@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Text.Json;
+using ClamAVGui.Core.Services;
 using ClamAVGui.Core.Exceptions;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
@@ -11,7 +11,6 @@ namespace ClamAVGui.Core.Quarantine;
 public sealed class QuarantineService : IQuarantineService
 {
     private readonly Func<Task<string>> _directoryProvider;
-    private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly ILogger<QuarantineService> _logger;
 
     public QuarantineService(
@@ -39,16 +38,9 @@ public sealed class QuarantineService : IQuarantineService
 
     public async Task<IReadOnlyList<QuarantineItem>> LoadItemsAsync(CancellationToken cancellationToken = default)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
-        {
-            var (_, metaFile) = await GetPathsAsync();
-            return await LoadInternalAsync(metaFile, cancellationToken);
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        var (_, metaFile) = await GetPathsAsync();
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        return await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
     }
 
     public async Task<QuarantineItem> QuarantineFileAsync(
@@ -63,6 +55,12 @@ public sealed class QuarantineService : IQuarantineService
         }
 
         var (dir, metaFile) = await GetPathsAsync();
+        sourcePath = Path.GetFullPath(sourcePath);
+        if (File.GetAttributes(sourcePath).HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("Cannot quarantine a symbolic link. Scan the original file instead.");
+        if (IsManagedFile(dir, sourcePath))
+            throw new IOException("This file is already managed by the quarantine vault.");
+
         var id = Guid.NewGuid();
         var destinationFileName = $"{id:N}.quarantine";
         var destinationPath = Path.Combine(dir, destinationFileName);
@@ -78,23 +76,6 @@ public sealed class QuarantineService : IQuarantineService
             sha256 = Convert.ToHexString(hashBytes).ToLowerInvariant();
         }
 
-        try
-        {
-            File.Move(sourcePath, destinationPath, overwrite: true);
-        }
-        catch
-        {
-            File.Copy(sourcePath, destinationPath, overwrite: true);
-            try
-            {
-                File.Delete(sourcePath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not delete original file after copy: {SourcePath}", sourcePath);
-            }
-        }
-
         var item = new QuarantineItem
         {
             Id = id,
@@ -107,166 +88,145 @@ public sealed class QuarantineService : IQuarantineService
             Notes = notes ?? string.Empty
         };
 
-        await _lock.WaitAsync(cancellationToken);
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        var items = await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
+        items.Insert(0, item);
+        // Persist the restore information before removing the original. Never overwrite a
+        // destination or treat an unsuccessful source deletion as a successful move.
+        await JsonStore.WriteAsync(metaFile, items, cancellationToken);
         try
         {
-            var items = (await LoadInternalAsync(metaFile, cancellationToken)).ToList();
-            items.Insert(0, item);
-            await SaveInternalAsync(metaFile, items, cancellationToken);
+            File.Move(sourcePath, destinationPath);
+            if (File.Exists(sourcePath))
+                throw new IOException($"The original still exists at {sourcePath}. Check file permissions.");
         }
-        finally
+        catch
         {
-            _lock.Release();
+            if (!File.Exists(destinationPath))
+            {
+                items.Remove(item);
+                await JsonStore.WriteAsync(metaFile, items, CancellationToken.None);
+            }
+            throw;
         }
-
         return item;
+    }
+
+    public static bool IsManagedFile(string? directory, string path)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || Path.GetDirectoryName(path) is not { Length: > 0 } parent ||
+            Path.GetRelativePath(directory, parent) != ".")
+            return false;
+        var name = Path.GetFileName(path);
+        return name is "quarantine.json" or "quarantine.json.lock" ||
+            name.StartsWith("quarantine.json.tmp.", StringComparison.Ordinal) &&
+                Guid.TryParseExact(name["quarantine.json.tmp.".Length..], "N", out _) ||
+            Path.GetExtension(name) == ".quarantine" && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _);
+    }
+
+    private static string VaultPath(string directory, QuarantineItem item)
+    {
+        var expected = Path.Combine(directory, $"{item.Id:N}.quarantine");
+        if (!string.Equals(expected, item.QuarantinePath, StringComparison.Ordinal))
+            throw new InvalidDataException("This quarantine entry does not belong to the current vault.");
+        return expected;
     }
 
     public async Task RestoreItemAsync(Guid id, string? targetPath = null, CancellationToken cancellationToken = default)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
+        var (directory, metaFile) = await GetPathsAsync();
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        var items = await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
+        var item = items.FirstOrDefault(i => i.Id == id);
+        if (item == null)
         {
-            var (_, metaFile) = await GetPathsAsync();
-            var items = (await LoadInternalAsync(metaFile, cancellationToken)).ToList();
-            var item = items.FirstOrDefault(i => i.Id == id);
-            if (item == null)
-            {
-                throw new ClamAvException(ClamAvErrorCode.QuarantineFailed, "Quarantined item not found in database.");
-            }
-
-            if (!File.Exists(item.QuarantinePath))
-            {
-                throw new FileNotFoundException("Quarantined physical file is missing.", item.QuarantinePath);
-            }
-
-            var dest = targetPath ?? item.OriginalPath;
-            var destDir = Path.GetDirectoryName(dest);
-            if (!string.IsNullOrWhiteSpace(destDir))
-            {
-                Directory.CreateDirectory(destDir);
-            }
-
-            // Verify hash integrity before restoring
-            using (var stream = new FileStream(item.QuarantinePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var sha = SHA256.Create())
-            {
-                var hashBytes = await sha.ComputeHashAsync(stream, cancellationToken);
-                var currentHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
-                if (!string.IsNullOrEmpty(item.FileHashSha256) && !string.Equals(currentHash, item.FileHashSha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new ClamAvException(ClamAvErrorCode.QuarantineFailed, "Quarantined file hash mismatch - file may be corrupted.");
-                }
-            }
-
-            File.Move(item.QuarantinePath, dest);
-
-            items.Remove(item);
-            await SaveInternalAsync(metaFile, items, cancellationToken);
+            throw new ClamAvException(ClamAvErrorCode.QuarantineFailed, "Quarantined item not found in database.");
         }
-        finally
+
+        var path = VaultPath(directory, item);
+        if (!File.Exists(path))
         {
-            _lock.Release();
+            throw new FileNotFoundException("Quarantined physical file is missing.", item.QuarantinePath);
         }
+
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException("Cannot restore a symbolic link from quarantine.");
+
+        var dest = targetPath ?? item.OriginalPath;
+        var destDir = Path.GetDirectoryName(dest);
+        if (!string.IsNullOrWhiteSpace(destDir))
+        {
+            Directory.CreateDirectory(destDir);
+        }
+
+        // Verify hash integrity before restoring
+        using (var stream = new FileStream(item.QuarantinePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        {
+            var hashBytes = await sha.ComputeHashAsync(stream, cancellationToken);
+            var currentHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+            if (!string.IsNullOrEmpty(item.FileHashSha256) && !string.Equals(currentHash, item.FileHashSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ClamAvException(ClamAvErrorCode.QuarantineFailed, "Quarantined file hash mismatch - file may be corrupted.");
+            }
+        }
+
+        File.Move(item.QuarantinePath, dest);
+
+        items.Remove(item);
+        await JsonStore.WriteAsync(metaFile, items, CancellationToken.None);
     }
 
     public async Task DeleteItemAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
+        var (directory, metaFile) = await GetPathsAsync();
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        var items = await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
+        var item = items.FirstOrDefault(i => i.Id == id);
+        if (item != null)
         {
-            var (_, metaFile) = await GetPathsAsync();
-            var items = (await LoadInternalAsync(metaFile, cancellationToken)).ToList();
-            var item = items.FirstOrDefault(i => i.Id == id);
-            if (item != null)
-            {
-                File.Delete(item.QuarantinePath);
+            File.Delete(VaultPath(directory, item));
 
-                items.Remove(item);
-                await SaveInternalAsync(metaFile, items, cancellationToken);
-            }
-        }
-        finally
-        {
-            _lock.Release();
+            items.Remove(item);
+            await JsonStore.WriteAsync(metaFile, items, CancellationToken.None);
         }
     }
 
     public async Task ClearMissingFilesAsync(CancellationToken cancellationToken = default)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
+        var (directory, metaFile) = await GetPathsAsync();
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        var items = await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
+        var existing = items.Where(i => File.Exists(i.QuarantinePath)).ToList();
+        if (existing.Count != items.Count)
         {
-            var (_, metaFile) = await GetPathsAsync();
-            var items = await LoadInternalAsync(metaFile, cancellationToken);
-            var existing = items.Where(i => File.Exists(i.QuarantinePath)).ToList();
-            if (existing.Count != items.Count)
-            {
-                await SaveInternalAsync(metaFile, existing, cancellationToken);
-            }
-        }
-        finally
-        {
-            _lock.Release();
+            await JsonStore.WriteAsync(metaFile, existing, cancellationToken);
         }
     }
 
     public async Task PruneBeforeAsync(DateTime cutoff, CancellationToken cancellationToken = default)
     {
-        await _lock.WaitAsync(cancellationToken);
-        try
+        var (directory, metaFile) = await GetPathsAsync();
+        using var lease = await JsonStore.LockAsync(metaFile, cancellationToken);
+        var items = await JsonStore.ReadListAsync<QuarantineItem>(metaFile, cancellationToken);
+        int removed = 0;
+        foreach (var item in items.Where(item => item.QuarantinedAt < cutoff).ToArray())
         {
-            var (directory, metadata) = await GetPathsAsync();
-            var items = await LoadInternalAsync(metadata, cancellationToken);
-            int removed = 0;
-            foreach (var item in items.Where(item => item.QuarantinedAt < cutoff).ToArray())
+            // Only delete vault objects created by the GUI, never originals or arbitrary metadata paths.
+            var expected = Path.GetFullPath(Path.Combine(directory, $"{item.Id:N}.quarantine"));
+            if (!string.Equals(expected, item.QuarantinePath, StringComparison.Ordinal))
+                continue;
+            try
             {
-                // Only delete vault objects created by the GUI, never originals or arbitrary metadata paths.
-                var expected = Path.GetFullPath(Path.Combine(directory, $"{item.Id:N}.quarantine"));
-                if (!string.Equals(expected, item.QuarantinePath, StringComparison.Ordinal))
-                    continue;
-                try
-                {
-                    File.Delete(expected);
-                    items.Remove(item);
-                    removed++;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogWarning(ex, "Could not purge quarantined item {Id}", item.Id);
-                }
+                File.Delete(expected);
+                items.Remove(item);
+                removed++;
             }
-            if (removed > 0) await SaveInternalAsync(metadata, items, CancellationToken.None);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not purge quarantined item {Id}", item.Id);
+            }
         }
-        finally
-        {
-            _lock.Release();
-        }
-    }
-
-    private static async Task<List<QuarantineItem>> LoadInternalAsync(string metaFile, CancellationToken cancellationToken)
-    {
-        if (!File.Exists(metaFile))
-        {
-            return new List<QuarantineItem>();
-        }
-
-        try
-        {
-            var json = await File.ReadAllTextAsync(metaFile, cancellationToken);
-            return JsonSerializer.Deserialize<List<QuarantineItem>>(json) ?? new List<QuarantineItem>();
-        }
-        catch
-        {
-            return new List<QuarantineItem>();
-        }
-    }
-
-    private static async Task SaveInternalAsync(string metaFile, List<QuarantineItem> items, CancellationToken cancellationToken)
-    {
-        var json = JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true });
-        var temp = metaFile + ".tmp." + Guid.NewGuid().ToString("N");
-        await File.WriteAllTextAsync(temp, json, cancellationToken);
-        File.Move(temp, metaFile, overwrite: true);
+        if (removed > 0) await JsonStore.WriteAsync(metaFile, items, CancellationToken.None);
     }
 }

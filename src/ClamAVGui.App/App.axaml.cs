@@ -42,45 +42,59 @@ public partial class App : Application
             var mainVm = Services.GetRequiredService<MainViewModel>();
             var maintenance = Services.GetRequiredService<ApplicationMaintenance>();
             var lifetime = new CancellationTokenSource();
-            desktop.Exit += (_, _) => lifetime.Cancel();
+            desktop.Exit += (_, _) =>
+            {
+                lifetime.Cancel();
+                mainVm.Scan.CancelScan();
+                mainVm.Update.CancelUpdate();
+                _ = Services.GetRequiredService<IFileSystemMonitor>().StopAsync();
+            };
             desktop.MainWindow = new MainWindow
             {
                 DataContext = mainVm
             };
 
+            var initialized = false;
             desktop.MainWindow.Opened += async (_, _) =>
             {
-                await mainVm.InitializeAsync();
-
-                var args = desktop.Args ?? [];
-                var scheduled = args.Length > 1 && args[0] == "--scheduled-scan";
-                var scanRequested = args.Length > 1 && (scheduled || args[0].Equals("-scan", StringComparison.OrdinalIgnoreCase) ||
-                    args[0].Equals("--scan", StringComparison.OrdinalIgnoreCase));
-                if (scanRequested && !scheduled && OperatingSystem.IsWindows())
-                {
-                    // Tasks created by older versions use --scan for the configured schedule.
-                    var settings = await Services.GetRequiredService<ISettingsService>().LoadSettingsAsync(lifetime.Token);
-                    scheduled = settings.IsScheduledScanEnabled &&
-                        string.Equals(settings.ScheduledScanPath, args[1], StringComparison.OrdinalIgnoreCase);
-                }
-                _ = maintenance.RunPeriodicAsync(lifetime.Token);
-
+                if (initialized) return;
+                initialized = true;
                 try
                 {
+                    await mainVm.InitializeAsync();
+
+                    var args = desktop.Args ?? [];
+                    if (args.Length > 0 && args.All(Path.IsPathFullyQualified))
+                        args = ["--scan", .. args];
+                    var scheduled = args.Length > 1 && args[0] == "--scheduled-scan";
+                    var scanRequested = args.Length > 1 && (scheduled || args[0].Equals("-scan", StringComparison.OrdinalIgnoreCase) ||
+                        args[0].Equals("--scan", StringComparison.OrdinalIgnoreCase));
+                    if (scanRequested && !scheduled && OperatingSystem.IsWindows())
+                    {
+                        // Tasks created by older versions use --scan for the configured schedule.
+                        var settings = await Services.GetRequiredService<ISettingsService>().LoadSettingsAsync(lifetime.Token);
+                        scheduled = settings.IsScheduledScanEnabled &&
+                            string.Equals(settings.ScheduledScanPath, args[1], StringComparison.OrdinalIgnoreCase);
+                    }
+                    _ = maintenance.RunPeriodicAsync(lifetime.Token);
+
                     if (!scanRequested)
                     {
+                        if (mainVm.Settings.StartMonitoring && mainVm.Monitoring.MonitoredPaths.Count > 0)
+                            await mainVm.Monitoring.ToggleMonitoringAsync();
                         await maintenance.RunStartupAsync(false, lifetime.Token);
                         return;
                     }
-                    var targetPath = args[1];
                     mainVm.SelectedTabIndex = 1;
                     if (scheduled) await maintenance.RunStartupAsync(true, lifetime.Token);
                     else _ = maintenance.RunStartupAsync(false, lifetime.Token);
-                    var isDir = Directory.Exists(targetPath);
-                    await mainVm.Scan.StartScanAsync(targetPath, isDir ? ScanTargetType.Directory : ScanTargetType.File,
-                        scheduled ? ScanOrigin.Scheduled : ScanOrigin.OnDemand);
+                    await mainVm.Scan.StartTargetsAsync(args[1..], scheduled ? ScanOrigin.Scheduled : ScanOrigin.OnDemand);
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+                catch (Exception ex)
+                {
+                    await Services.GetRequiredService<INotificationService>().ShowAsync("Startup", ex.Message, NotificationSeverity.Error);
+                }
             };
         }
 
@@ -135,7 +149,6 @@ public partial class App : Application
         services.AddSingleton<IFileSystemMonitor, FileSystemMonitor>();
         services.AddSingleton<IFileDialogService, AvaloniaFileDialogService>();
         services.AddSingleton<INotificationService, AvaloniaNotificationService>();
-        services.AddSingleton<ITrayService, AvaloniaTrayService>();
         services.AddSingleton<ProxyNetwork>();
         services.AddSingleton<FreshClamProcess>();
         services.AddSingleton<ApplicationMaintenance>();

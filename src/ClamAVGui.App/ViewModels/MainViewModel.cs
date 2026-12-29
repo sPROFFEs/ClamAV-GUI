@@ -75,7 +75,11 @@ public sealed partial class MainViewModel : ViewModelBase
         Scheduler = scheduler;
         Diagnostics = diagnostics;
         Settings = settings;
-        Settings.EngineSettingsSaved += Dashboard.RefreshAsync;
+        Settings.EngineSettingsSaved += () =>
+        {
+            Scan.ApplyDefaults(Settings);
+            return Dashboard.RefreshAsync();
+        };
 
         if (notificationService is AvaloniaNotificationService notify)
         {
@@ -105,13 +109,9 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public async Task InitializeAsync()
     {
-        await Dashboard.RefreshAsync();
         await Settings.LoadSettingsAsync();
-        await History.LoadHistoryAsync();
-        await Quarantine.LoadAsync();
-        await Monitoring.LoadSettingsAsync();
-        await Scheduler.LoadAsync();
-        await Diagnostics.RefreshReportAsync();
+        Scan.ApplyDefaults(Settings);
+        await Task.WhenAll(Dashboard.RefreshAsync(), Monitoring.LoadSettingsAsync());
         Settings.CheckAppUpdatesCommand.Execute(null);
     }
 
@@ -123,6 +123,7 @@ public sealed partial class MainViewModel : ViewModelBase
             case 3: History.LoadHistoryCommand.Execute(null); break;
             case 4: Quarantine.LoadCommand.Execute(null); break;
             case 5 when !Daemon.IsBusy: Daemon.RefreshStatusCommand.Execute(null); break;
+            case 7: Scheduler.LoadCommand.Execute(null); break;
             case 8: Diagnostics.RefreshReportCommand.Execute(null); break;
             case 9 when Settings.HasEngineVersionSelector: Settings.RefreshEnginePanelCommand.Execute(null); break;
         }

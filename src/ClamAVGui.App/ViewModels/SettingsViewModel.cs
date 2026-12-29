@@ -57,6 +57,24 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _minimizeToTray;
 
+    public bool HasTray => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+    public IReadOnlyList<string> Themes { get; } = ["Dark", "Light", "System"];
+    [ObservableProperty] private string _theme = "Dark";
+    [ObservableProperty] private bool _startMonitoring;
+    [ObservableProperty] private bool _minimizeOnCloseEnabled;
+
+    private void ApplyAppearance(ApplicationSettings settings)
+    {
+        MinimizeOnCloseEnabled = settings.MinimizeToTray;
+        if (Avalonia.Application.Current is { } app)
+            app.RequestedThemeVariant = settings.Theme switch
+            {
+                "Light" => Avalonia.Styling.ThemeVariant.Light,
+                "System" => Avalonia.Styling.ThemeVariant.Default,
+                _ => Avalonia.Styling.ThemeVariant.Dark
+            };
+    }
+
     [ObservableProperty]
     private bool _startOnLogin;
 
@@ -216,6 +234,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
         HistoryRetention = RetentionPeriods.FirstOrDefault(period => period.Days == s.HistoryRetentionDays) ?? RetentionPeriods[0];
         QuarantineRetention = RetentionPeriods.FirstOrDefault(period => period.Days == s.QuarantineRetentionDays) ?? RetentionPeriods[0];
         MinimizeToTray = s.MinimizeToTray;
+        StartMonitoring = s.StartMonitoring;
+        Theme = Themes.Contains(s.Theme) ? s.Theme : "Dark";
+        ApplyAppearance(s);
         MoveToQuarantine = s.MoveToQuarantine;
         HeuristicAlerts = s.HeuristicAlerts;
         ScanEncrypted = s.ScanEncrypted;
@@ -516,8 +537,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     public async Task SaveSettingsAsync()
     {
+        try { await SaveCoreAsync(); }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not apply settings. {ex.Message}";
+            await _notificationService.ShowAsync("Settings", StatusMessage, NotificationSeverity.Error);
+        }
+    }
+
+    private async Task SaveCoreAsync()
+    {
         if (IsInstallingEngine || IsManagingDownloadedEngines) return;
         var s = await _settingsService.LoadSettingsAsync();
+        if (!string.IsNullOrWhiteSpace(CustomQuarantinePath) &&
+            (!Path.IsPathFullyQualified(CustomQuarantinePath.Trim()) || File.Exists(CustomQuarantinePath.Trim())))
+            throw new ArgumentException("Choose an absolute folder path for quarantine.");
         var databaseDirectory = CustomDatabaseDirectory.Trim();
         if (databaseDirectory.Length > 0 &&
             (!Path.IsPathFullyQualified(databaseDirectory) || !Directory.Exists(databaseDirectory) ||
@@ -550,7 +584,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
         s.CustomClamAvPath = string.IsNullOrWhiteSpace(CustomClamAvPath) ? null : CustomClamAvPath.Trim();
         s.CustomDatabaseDirectory = databaseDirectory.Length == 0 ? null : databaseDirectory;
-        s.CustomQuarantinePath = string.IsNullOrWhiteSpace(CustomQuarantinePath) ? null : CustomQuarantinePath;
+        s.CustomQuarantinePath = string.IsNullOrWhiteSpace(CustomQuarantinePath) ? null : CustomQuarantinePath.Trim();
         s.AutoUpdateDefinitions = AutoUpdateDefinitions;
         s.UpdateDefinitionsEveryTwoDays = UpdateDefinitionsEveryTwoDays;
         s.UpdateDefinitionsBeforeScheduledScan = UpdateDefinitionsBeforeScheduledScan;
@@ -558,13 +592,22 @@ public sealed partial class SettingsViewModel : ViewModelBase
         s.HistoryRetentionDays = HistoryRetention?.Days ?? 0;
         s.QuarantineRetentionDays = QuarantineRetention?.Days ?? 0;
         s.MinimizeToTray = MinimizeToTray;
+        s.Theme = Theme;
+        s.StartMonitoring = StartMonitoring;
         s.MoveToQuarantine = MoveToQuarantine;
         s.HeuristicAlerts = HeuristicAlerts;
         s.ScanEncrypted = ScanEncrypted;
         s.LeaveTemps = LeaveTemps;
 
         await _settingsService.SaveSettingsAsync(s);
-        await _startupService.SetStartOnLoginAsync(StartOnLogin);
+        ApplyAppearance(s);
+        var startupFailed = false;
+        if (await _startupService.IsStartOnLoginEnabledAsync() != StartOnLogin)
+        {
+            await _startupService.SetStartOnLoginAsync(StartOnLogin);
+            if (await _startupService.IsStartOnLoginEnabledAsync() != StartOnLogin)
+                startupFailed = true;
+        }
         if (HasEngineVersionSelector) await RefreshInstalledEngineAsync();
         if (EngineSettingsSaved != null) await EngineSettingsSaved();
 
@@ -573,6 +616,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             ? $"Settings saved. {ClamAvDatabase.Describe(ClamAvDatabase.Inspect(installation.DatabaseDirectory))}."
             : "Settings saved. ClamAV was not found.";
 
+        if (startupFailed) StatusMessage += " Could not change the login registration.";
         await _notificationService.ShowAsync("Settings", StatusMessage);
     }
 

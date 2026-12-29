@@ -55,23 +55,18 @@ jobs:
           fi
           echo "Architecture checks passed."
 
-      - name: Restore dependencies
-        run: |
-          dotnet restore src/ClamAVGui.App/ClamAVGui.App.csproj
-          dotnet restore tests/ClamAVGui.Core.Tests/ClamAVGui.Core.Tests.csproj
-          dotnet restore tests/ClamAVGui.Platform.Tests/ClamAVGui.Platform.Tests.csproj
+      - name: Build Avalonia solution
+        run: dotnet build ClamAVGui.sln --configuration Release
 
-      - name: Build Core, Platform & App
-        run: |
-          dotnet build src/ClamAVGui.App/ClamAVGui.App.csproj --configuration Release --no-restore
+      - name: Run test suites
+        run: dotnet test ClamAVGui.sln --configuration Release --no-build
 
-      - name: Run Core Tests
+      - name: Exercise desktop scanning with a private signature database
+        if: runner.os == 'Linux'
         run: |
-          dotnet test tests/ClamAVGui.Core.Tests/ClamAVGui.Core.Tests.csproj --configuration Release
-
-      - name: Run Platform Tests
-        run: |
-          dotnet test tests/ClamAVGui.Platform.Tests/ClamAVGui.Platform.Tests.csproj --configuration Release
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clamav xvfb xauth
+          xvfb-run -a python3 tests/linux-desktop-smoke.py
 
   publish-matrix:
     name: Publish Artifacts (${{ matrix.rid }})

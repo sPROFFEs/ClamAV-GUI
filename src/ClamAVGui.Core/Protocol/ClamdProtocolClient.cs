@@ -143,7 +143,7 @@ public sealed class ClamdProtocolClient : IClamdProtocol
         {
             throw new ClamAvException(ClamAvErrorCode.DaemonUnavailable, $"Failed to connect to ClamAV daemon at {endpoint}: {ex.Message}", ex);
         }
-        catch (Exception ex) when (ex is not ClamAvException)
+        catch (Exception ex) when (ex is not ClamAvException and not OperationCanceledException)
         {
             throw new ClamAvException(ClamAvErrorCode.DaemonProtocolError, $"Error communicating with ClamAV daemon: {ex.Message}", ex);
         }

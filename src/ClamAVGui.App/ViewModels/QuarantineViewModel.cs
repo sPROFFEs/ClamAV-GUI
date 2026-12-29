@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+using ClamAVGui.App.Services;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Platform.Interfaces;
@@ -13,7 +13,7 @@ public sealed partial class QuarantineViewModel : ViewModelBase
     private readonly IFileDialogService _fileDialogService;
     private readonly INotificationService _notificationService;
 
-    public ObservableCollection<QuarantineItem> Items { get; } = new();
+    [ObservableProperty] private List<QuarantineItem> _items = [];
 
     public QuarantineViewModel(
         IQuarantineService quarantineService,
@@ -28,13 +28,8 @@ public sealed partial class QuarantineViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadAsync()
     {
-        Items.Clear();
-        await _quarantineService.ClearMissingFilesAsync();
-        var items = await _quarantineService.LoadItemsAsync();
-        foreach (var it in items)
-        {
-            Items.Add(it);
-        }
+        try { Items = (await _quarantineService.LoadItemsAsync()).ToList(); }
+        catch (Exception ex) { await _notificationService.ShowAsync("Quarantine", ex.Message, NotificationSeverity.Error); }
     }
 
     [RelayCommand]
@@ -42,21 +37,23 @@ public sealed partial class QuarantineViewModel : ViewModelBase
     {
         if (item == null) return;
 
-        string? destination = item.OriginalPath;
-        if (string.IsNullOrWhiteSpace(destination) ||
-            string.Equals(destination, "Unknown", StringComparison.OrdinalIgnoreCase) || File.Exists(destination))
-        {
-            var name = Path.GetFileName(item.OriginalPath);
-            destination = await _fileDialogService.SaveFileAsync("Choose an unused restore destination",
-                string.IsNullOrWhiteSpace(name) || string.Equals(name, "Unknown", StringComparison.OrdinalIgnoreCase)
-                    ? Path.GetFileName(item.QuarantinePath) : name);
-            if (string.IsNullOrWhiteSpace(destination)) return;
-        }
-
+        if (!await ReviewDialog.ShowAsync("Restore this file?",
+            $"This file was flagged as {item.ThreatName}. Restoring it may put your system at risk.\n\n{item.OriginalPath}", "Restore")) return;
         try
         {
+            string? destination = item.OriginalPath;
+            if (string.IsNullOrWhiteSpace(destination) ||
+                string.Equals(destination, "Unknown", StringComparison.OrdinalIgnoreCase) || File.Exists(destination))
+            {
+                var name = Path.GetFileName(item.OriginalPath);
+                destination = await _fileDialogService.SaveFileAsync("Choose an unused restore destination",
+                    string.IsNullOrWhiteSpace(name) || string.Equals(name, "Unknown", StringComparison.OrdinalIgnoreCase)
+                        ? Path.GetFileName(item.QuarantinePath) : name);
+                if (string.IsNullOrWhiteSpace(destination)) return;
+            }
+
             await _quarantineService.RestoreItemAsync(item.Id, destination);
-            Items.Remove(item);
+            Items = Items.Where(i => i.Id != item.Id).ToList();
             await _notificationService.ShowAsync("File Restored", $"Restored file to {destination}");
         }
         catch (Exception ex)
@@ -71,8 +68,10 @@ public sealed partial class QuarantineViewModel : ViewModelBase
         if (item == null) return;
         try
         {
+            if (!await ReviewDialog.ShowAsync("Delete quarantined file?",
+                $"This permanently deletes the quarantined copy. This action cannot be undone.\n\n{item.OriginalPath}", "Delete")) return;
             await _quarantineService.DeleteItemAsync(item.Id);
-            Items.Remove(item);
+            Items = Items.Where(i => i.Id != item.Id).ToList();
             await _notificationService.ShowAsync("File Deleted", "Quarantined item permanently deleted.");
         }
         catch (Exception ex)

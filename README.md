@@ -58,9 +58,9 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 ## Features
 
-- **Manual Scanning**: Scan single files or recursive directories with live progress tracking, threat highlighting, and 1-click quarantine.
-- **Quick Scan Preset**: Scan your User / Downloads directory with one click.
-- **Virus Definitions Updater**: Integrated `freshclam` updates with live logs, status metrics, and cancellation support.
+- **Manual Scanning**: Choose multiple files or a recursive directory, or paste a path and press Enter. The live view keeps alerts and the last 100 clean paths. The final count covers the whole scan.
+- **Quick Scan Preset**: Scan Downloads, including localized Linux download folders configured through XDG. If the folder is missing, Quick scan scans the home directory.
+- **Virus Definitions Updater**: Integrated `freshclam` updates with output, status and cancellation support.
 - **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
 - **Daemon Control (`clamd`)**: Start, stop, and reload the ClamAV daemon using secure local loopback sockets without risking external system daemons.
 - **Real-Time Monitoring**: Debounced filesystem watcher for user-defined folders with inclusion filters and exclusion lists.
@@ -68,9 +68,19 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 - **Diagnostics & Health Check**: Automatic validation of engine components, socket connections, and privacy-redacted diagnostic export.
 - **Auto-Detection**: Auto-detects system ClamAV binaries across `$PATH` and standard platform directories in one click.
 
+### Scanning and folder monitoring
+
+Use **Settings → Threat Scanning Preferences** to set defaults. The scanner shows the options for the current session. Clearing a checkbox there overrides its saved default. Heuristic alerts are enabled for new configurations. Existing saved values are respected, including an explicit `false`.
+
+To scan multiple paths from a terminal, run `clamav-gui --scan "file 1.txt" "folder name"`. Relative paths use the directory where you started the command.
+
+Under **Real-time protection**, add folders, exclusions and optional patterns such as `*.pdf` or `.zip`. Stop monitoring to edit these rules. With no filters, all file types are included. The watcher groups recent changes and skips the app data folder and managed vault files. Monitoring reacts to changes while the GUI runs. It does not block access or scan existing files on startup. The activity panel and its export cover the latest 500 entries.
+
+In **Settings → Appearance and startup**, choose Dark, Light or System, and optionally start monitoring on normal app launches. Scheduled and command-line scans do not start an extra watcher. With minimize on close enabled, Windows and macOS use the tray or menu bar. Linux keeps the window in the taskbar. Use **Exit** to quit.
+
 ### Scan reports and retention
 
-Completed, failed, and cancelled scans appear in **Protection history**. Choose **Export report** on a scan to save JSON with the scan type, targets, verdict, statistics, detections, and errors. Reports may contain local file paths.
+Completed, failed, and cancelled scans appear in **Protection history**. Select **View** to inspect a report, use the **Detections** filter, or search for a path, threat name or error. Reports include automatic quarantine outcomes. Choose **Export report** on a scan to save JSON with the scan type, targets, verdict, statistics, detections, and errors. Reports may contain local file paths.
 
 In **Settings → History and quarantine retention**, choose separate periods for the history and quarantined files. The default is **Keep everything**. Cleanup runs at startup and periodically while the app is open. Expired quarantined files are permanently deleted. Files moved by an older release without a quarantine entry cannot be matched to their original paths or expired automatically.
 
@@ -119,6 +129,10 @@ dotnet run --project src/ClamAVGui.App/ClamAVGui.App.csproj
 ```
 
 ---
+
+The solution builds Avalonia and its test suites on all supported platforms. The original Windows WPF project remains available separately in `ClamAVGui/ClamAVGui.csproj`.
+
+To run the Linux desktop integration test, install `clamav`, `xvfb` and `xauth`, then run `dotnet build -c Release` followed by `xvfb-run -a python3 tests/linux-desktop-smoke.py`. The test uses an isolated folder and a temporary signature for a harmless text file.
 
 ## Contributing
 

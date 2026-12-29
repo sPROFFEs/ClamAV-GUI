@@ -4,7 +4,7 @@
              x:Class="ClamAVGui.App.Views.DashboardView"
              x:DataType="vm:DashboardViewModel">
     <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
             <TextBlock Text="Protection overview" FontSize="28" FontWeight="SemiBold"/>
 
             <Border Classes="clamav-card" Padding="22">

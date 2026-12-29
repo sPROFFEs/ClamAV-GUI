@@ -24,7 +24,6 @@ public sealed partial class ClamAvOutputParser : IClamAvOutputParser
     {
         var detections = new List<ThreatDetection>();
         var errors = new List<string>();
-        var statistics = new ScanStatistics();
 
         var lines = (stdout + Environment.NewLine + stderr).Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var inSummarySection = false;
@@ -42,7 +41,7 @@ public sealed partial class ClamAvOutputParser : IClamAvOutputParser
             var trimmed = line.Trim();
             if (string.IsNullOrWhiteSpace(trimmed)) continue;
 
-            if (trimmed.Contains("SCAN SUMMARY", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.Trim('-', ' ').Equals("SCAN SUMMARY", StringComparison.OrdinalIgnoreCase))
             {
                 inSummarySection = true;
                 continue;
@@ -100,7 +99,7 @@ public sealed partial class ClamAvOutputParser : IClamAvOutputParser
             }
         }
 
-        statistics = new ScanStatistics
+        var statistics = new ScanStatistics
         {
             KnownViruses = knownViruses,
             EngineVersion = engineVersion,
@@ -127,6 +126,9 @@ public sealed partial class ClamAvOutputParser : IClamAvOutputParser
             verdict = ScanVerdict.Error;
         }
 
+        if (verdict == ScanVerdict.Error && errors.Count == 0 && !string.IsNullOrWhiteSpace(stderr))
+            errors.Add(stderr.Trim());
+
         return new ScanExecutionResult
         {
             Verdict = verdict,
@@ -145,6 +147,9 @@ public sealed partial class ClamAvOutputParser : IClamAvOutputParser
     {
         var trimmed = line.Trim();
         if (string.IsNullOrWhiteSpace(trimmed)) return null;
+
+        if (trimmed.Length > 4 && trimmed.EndsWith(": OK", StringComparison.Ordinal))
+            return (trimmed[..^4], "OK");
 
         var match = ScanLineRegex().Match(trimmed);
         if (match.Success)

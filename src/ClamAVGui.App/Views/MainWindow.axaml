@@ -4,7 +4,7 @@
         xmlns:views="using:ClamAVGui.App.Views"
         x:Class="ClamAVGui.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="ClamAV GUI" Width="1180" Height="800"
+        Icon="/Assets/icon.png" Title="ClamAV GUI" Width="1180" Height="800"
         MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen">
 
@@ -12,7 +12,7 @@
         <!-- Top Application Bar -->
         <Border Grid.Row="0" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}"
                 BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,0,0,1" Padding="12,10">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
                 <!-- Toggle Sidebar Button -->
                 <Button Grid.Column="0" Classes="clamav-secondary" Content="☰" AutomationProperties.Name="Toggle navigation" Command="{Binding ToggleSidebarCommand}"
                         Padding="10,6" FontSize="14" VerticalAlignment="Center" Margin="0,0,12,0"/>
@@ -24,6 +24,8 @@
                     <TextBlock Text="GUI" FontWeight="SemiBold" FontSize="14" Opacity="0.85" VerticalAlignment="Center"/>
                 </StackPanel>
 
+                <Button Grid.Column="4" Margin="10,0,0,0" Classes="clamav-secondary" Content="Exit"
+                        IsVisible="{Binding Settings.MinimizeOnCloseEnabled}" Click="ExitApplication"/>
                 <!-- Engine Status Pill in Header -->
                 <Border Grid.Column="3" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
                         CornerRadius="20" Padding="12,4" VerticalAlignment="Center">
@@ -84,8 +86,8 @@
                 <Border Grid.Row="0" Background="#1E293B" Padding="14,10" Margin="24,16,24,0" CornerRadius="6"
                         IsVisible="{Binding IsNotificationBannerVisible}">
                     <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding NotificationBannerMessage}" TextWrapping="Wrap" Foreground="White" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Content="✕" Command="{Binding DismissBannerCommand}" Background="Transparent" Foreground="White" FontWeight="Bold" Padding="8,2" Margin="8,0,0,0"/>
+                        <TextBlock Grid.Column="0" Text="{Binding NotificationBannerMessage}" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding NotificationBannerMessage}" TextWrapping="Wrap" Foreground="White" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="✕" AutomationProperties.Name="Dismiss notification" Command="{Binding DismissBannerCommand}" Background="Transparent" Foreground="White" FontWeight="Bold" Padding="8,2" Margin="8,0,0,0"/>
                     </Grid>
                 </Border>
 

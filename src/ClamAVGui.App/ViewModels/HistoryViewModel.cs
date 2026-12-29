@@ -1,6 +1,7 @@
-using System.Collections.ObjectModel;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClamAVGui.App.Services;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
 using ClamAVGui.Platform.Interfaces;
@@ -9,100 +10,105 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ClamAVGui.App.ViewModels;
 
-public sealed partial class HistoryViewModel : ViewModelBase
+public sealed partial class HistoryViewModel(IHistoryService history, IFileDialogService dialogs,
+    INotificationService notifications) : ViewModelBase
 {
-    private readonly IHistoryService _historyService;
-    private readonly IFileDialogService _fileDialogService;
-    private readonly INotificationService _notificationService;
-    private List<HistoryEvent> _allEvents = new();
+    private IReadOnlyList<HistoryEvent> _allEvents = [];
     private static readonly JsonSerializerOptions ReportJson = new()
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }
     };
 
-    [ObservableProperty]
-    private string _filterText = string.Empty;
-
-    [ObservableProperty]
-    private string _filterType = "All";
-
-    public ObservableCollection<string> FilterTypes { get; } = new() { "All", "Scan", "Update", "Definitions Checked", "Update Failed", "Config Initialized" };
-    public ObservableCollection<HistoryEvent> Events { get; } = new();
-
-    public HistoryViewModel(
-        IHistoryService historyService,
-        IFileDialogService fileDialogService,
-        INotificationService notificationService)
-    {
-        _historyService = historyService;
-        _fileDialogService = fileDialogService;
-        _notificationService = notificationService;
-    }
+    [ObservableProperty] private string _filterText = string.Empty;
+    [ObservableProperty] private string _filterType = "All";
+    [ObservableProperty] private List<HistoryEvent> _events = [];
+    public IReadOnlyList<string> FilterTypes { get; } =
+        ["All", "Detections", "Scan", "Update", "Definitions Checked", "Update Failed", "Config Initialized"];
 
     [RelayCommand]
-    public async Task LoadHistoryAsync()
+    public Task LoadHistoryAsync() => RunAsync(async () =>
     {
-        var list = await _historyService.LoadHistoryAsync();
-        _allEvents = list.ToList();
+        _allEvents = await history.LoadHistoryAsync();
         ApplyFilter();
-    }
+    });
 
     [RelayCommand]
-    public async Task DeleteEventAsync(HistoryEvent? item)
+    public Task DeleteEventAsync(HistoryEvent? item) => RunAsync(async () =>
+    {
+        if (item == null || !await ReviewDialog.ShowAsync("Delete this history entry?",
+            "The event and its saved report will be permanently deleted.", "Delete")) return;
+        await history.DeleteHistoryEventAsync(item.Id);
+        _allEvents = _allEvents.Where(e => e.Id != item.Id).ToList();
+        ApplyFilter();
+    });
+
+    [RelayCommand]
+    public Task ClearHistoryAsync() => RunAsync(async () =>
+    {
+        if (!await ReviewDialog.ShowAsync("Clear protection history?",
+            "All history entries and saved reports will be permanently deleted, including entries hidden by filters. Quarantined files will be kept.",
+            "Clear all")) return;
+        await history.ClearHistoryAsync();
+        _allEvents = [];
+        Events = [];
+    });
+
+    [RelayCommand]
+    public Task ViewEventAsync(HistoryEvent? item) => RunAsync(async () =>
     {
         if (item == null) return;
-        await _historyService.DeleteHistoryEventAsync(item.Id);
-        _allEvents.RemoveAll(e => e.Id == item.Id);
-        ApplyFilter();
-    }
+        if (item.Report is not { } report)
+        {
+            await ReviewDialog.ShowAsync(item.EventType, item.Details);
+            return;
+        }
+        var text = new StringBuilder()
+            .AppendLine($"{report.Origin} · {report.Backend} · {report.FinishedAt.ToLocalTime():g}");
+        if (report.Statistics is { } stats)
+            text.AppendLine($"Files scanned: {stats.ScannedFiles}     Infected: {stats.InfectedFiles}     {stats.TimeTaken}");
+        if (report.Detections.Count > 0)
+        {
+            text.AppendLine().AppendLine("Detections");
+            foreach (var detection in report.Detections)
+                text.AppendLine($"{detection.ThreatName} · {(detection.Quarantined ? "Quarantined during scan" : "Detected")}")
+                    .AppendLine(detection.FilePath);
+        }
+        if (report.Errors.Count > 0)
+            text.AppendLine().AppendLine("Errors and warnings").AppendLine(string.Join(Environment.NewLine, report.Errors));
+        text.AppendLine().AppendLine("Scan targets");
+        foreach (var target in report.Targets) text.AppendLine(target.Path);
+        await ReviewDialog.ShowAsync($"Scan report · {report.Verdict}", text.ToString());
+    });
 
     [RelayCommand]
-    public async Task ClearHistoryAsync()
-    {
-        await _historyService.ClearHistoryAsync();
-        _allEvents.Clear();
-        Events.Clear();
-    }
-
-    [RelayCommand]
-    public async Task ExportReportAsync(HistoryEvent? item)
+    public Task ExportReportAsync(HistoryEvent? item) => RunAsync(async () =>
     {
         if (item?.Report is not { } report) return;
-        try
-        {
-            var path = await _fileDialogService.SaveFileAsync("Export scan report",
-                $"ClamAV_Scan_{report.FinishedAt:yyyyMMdd_HHmmss}.json");
-            if (string.IsNullOrWhiteSpace(path)) return;
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report, ReportJson));
-            await _notificationService.ShowAsync("Scan report", "Report exported to JSON.");
-        }
-        catch (Exception ex)
-        {
-            await _notificationService.ShowAsync("Report export failed", ex.Message, NotificationSeverity.Error);
-        }
-    }
+        var path = await dialogs.SaveFileAsync("Export scan report", $"ClamAV_Scan_{report.FinishedAt:yyyyMMdd_HHmmss}.json");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report, ReportJson));
+        await notifications.ShowAsync("Scan report", "Report exported to JSON.");
+    });
 
     [RelayCommand]
-    public async Task ExportJsonAsync()
-    {
-        var path = await _fileDialogService.SaveFileAsync("Export History as JSON", $"ClamAV_History_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json");
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            await _historyService.ExportAsJsonAsync(path);
-            await _notificationService.ShowAsync("Export Complete", "History exported to JSON.");
-        }
-    }
+    public Task ExportJsonAsync() => ExportAsync("json", history.ExportAsJsonAsync);
 
     [RelayCommand]
-    public async Task ExportCsvAsync()
+    public Task ExportCsvAsync() => ExportAsync("csv", history.ExportAsCsvAsync);
+
+    private Task ExportAsync(string format, Func<string, CancellationToken, Task> export) => RunAsync(async () =>
     {
-        var path = await _fileDialogService.SaveFileAsync("Export History as CSV", $"ClamAV_History_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            await _historyService.ExportAsCsvAsync(path);
-            await _notificationService.ShowAsync("Export Complete", "History exported to CSV.");
-        }
+        var path = await dialogs.SaveFileAsync("Export all history", $"ClamAV_History_{DateTime.UtcNow:yyyyMMdd_HHmmss}.{format}");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        await export(path, CancellationToken.None);
+        await notifications.ShowAsync("Export complete", $"History exported to {format.ToUpperInvariant()}.");
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception ex) { await notifications.ShowAsync("History", ex.Message, NotificationSeverity.Error); }
     }
 
     partial void OnFilterTextChanged(string value) => ApplyFilter();
@@ -110,23 +116,19 @@ public sealed partial class HistoryViewModel : ViewModelBase
 
     private void ApplyFilter()
     {
-        Events.Clear();
         var query = _allEvents.AsEnumerable();
-
-        if (!string.IsNullOrWhiteSpace(FilterType) && FilterType != "All")
-        {
+        if (FilterType == "Detections")
+            query = query.Where(e => e.Report?.Verdict == ScanVerdict.Infected || e.Report?.Detections.Count > 0);
+        else if (!string.IsNullOrWhiteSpace(FilterType) && FilterType != "All")
             query = query.Where(e => string.Equals(e.EventType, FilterType, StringComparison.OrdinalIgnoreCase));
-        }
 
         if (!string.IsNullOrWhiteSpace(FilterText))
         {
-            query = query.Where(e => e.Details.Contains(FilterText, StringComparison.OrdinalIgnoreCase) ||
-                                     e.EventType.Contains(FilterText, StringComparison.OrdinalIgnoreCase));
+            bool Matches(string? text) => text?.Contains(FilterText.Trim(), StringComparison.OrdinalIgnoreCase) == true;
+            query = query.Where(e => Matches(e.Details) || Matches(e.EventType) ||
+                e.Report?.Detections.Any(d => Matches(d.ThreatName) || Matches(d.FilePath)) == true ||
+                e.Report?.Errors.Any(Matches) == true || e.Report?.Targets.Any(t => Matches(t.Path)) == true);
         }
-
-        foreach (var ev in query)
-        {
-            Events.Add(ev);
-        }
+        Events = query.ToList();
     }
 }

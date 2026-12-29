@@ -22,6 +22,7 @@ public sealed class ProcessRunner : IProcessRunner
         Action<string>? onStdErrLine = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var startInfo = new ProcessStartInfo
         {
             FileName = request.FileName,
@@ -53,9 +54,9 @@ public sealed class ProcessRunner : IProcessRunner
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data == null) return;
-            lock (outputLock)
+            if (request.CaptureOutputLine?.Invoke(e.Data) != false)
             {
-                stdOutBuffer.AppendLine(e.Data);
+                lock (outputLock) stdOutBuffer.AppendLine(e.Data);
             }
             onStdOutLine?.Invoke(e.Data);
         };
@@ -81,7 +82,7 @@ public sealed class ProcessRunner : IProcessRunner
             process.BeginErrorReadLine();
 
             var processCompletion = process.WaitForExitAsync(cancellationToken);
-            await processCompletion;
+            await processCompletion.ConfigureAwait(false);
 
             return new ProcessResult
             {
@@ -99,22 +100,25 @@ public sealed class ProcessRunner : IProcessRunner
                 if (!process.HasExited)
                 {
                     process.Kill(entireProcessTree: true);
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                    await process.WaitForExitAsync(cts.Token);
                 }
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Exception while terminating cancelled process");
             }
 
-            return new ProcessResult
+            lock (outputLock)
             {
-                ExitCode = -1,
-                StandardOutput = stdOutBuffer.ToString(),
-                StandardError = stdErrBuffer.ToString(),
-                WasCancelled = true
-            };
+                return new ProcessResult
+                {
+                    ExitCode = -1,
+                    StandardOutput = stdOutBuffer.ToString(),
+                    StandardError = stdErrBuffer.ToString(),
+                    WasCancelled = true
+                };
+            }
         }
     }
 }
