@@ -32,9 +32,6 @@ public sealed partial class DaemonViewModel : ViewModelBase
     private string _version = "N/A";
 
     [ObservableProperty]
-    private string _stats = "N/A";
-
-    [ObservableProperty]
     private string _commandOutput = string.Empty;
 
     public DaemonViewModel(
@@ -63,7 +60,7 @@ public sealed partial class DaemonViewModel : ViewModelBase
             IsDaemonRunning = health.EndpointReachable && health.ProtocolHealthy;
             OwnsDaemon = health.OwnedByApplication;
             Version = health.Version ?? "N/A";
-            Stats = health.Stats ?? "N/A";
+            CommandOutput = health.Stats?.Replace('\0', '\n').Trim() ?? health.Error ?? "No statistics available.";
             StatusMessage = IsDaemonRunning
                 ? (OwnsDaemon ? "Application daemon is running." : "System daemon is running.")
                 : (health.EndpointReachable ? $"Protocol error: {health.Error}" : $"Unavailable: {health.Error}");
@@ -74,8 +71,8 @@ public sealed partial class DaemonViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    public async Task StartDaemonAsync()
+    [RelayCommand(IncludeCancelCommand = true)]
+    public async Task StartDaemonAsync(CancellationToken cancellationToken)
     {
         if (IsDaemonRunning || IsBusy) return;
 
@@ -83,8 +80,8 @@ public sealed partial class DaemonViewModel : ViewModelBase
         StatusMessage = "Starting ClamAV daemon...";
         try
         {
-            var settings = await _settingsService.LoadSettingsAsync();
-            var installation = await _binaryLocator.FindInstallationAsync(settings);
+            var settings = await _settingsService.LoadSettingsAsync(cancellationToken);
+            var installation = await _binaryLocator.FindInstallationAsync(settings, cancellationToken);
             if (installation == null)
             {
                 StatusMessage = "ClamAV is not installed or configured.";
@@ -96,12 +93,17 @@ public sealed partial class DaemonViewModel : ViewModelBase
                 : new UnixClamdEndpoint(Path.Combine(_platformService.RuntimeDirectory, "clamd.ctl"));
 
             var configPath = await _configProvider.InitializeManagedConfigAsync(
-                installation, _platformService.UserDataDirectory, endpoint);
+                installation, _platformService.UserDataDirectory, endpoint, cancellationToken);
 
-            await _daemon.StartManagedAsync(configPath, endpoint);
+            var child = await _daemon.StartManagedAsync(configPath, endpoint, cancellationToken);
+            _ = ObserveExitAsync(child);
             StatusMessage = "Daemon started successfully.";
             await RefreshStatusAsync();
             await _notificationService.ShowAsync("ClamAV Daemon", "Daemon started successfully.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            StatusMessage = "Daemon startup cancelled.";
         }
         catch (Exception ex)
         {
@@ -112,6 +114,21 @@ public sealed partial class DaemonViewModel : ViewModelBase
         {
             IsBusy = false;
         }
+    }
+
+    private async Task ObserveExitAsync(IManagedDaemonProcess child)
+    {
+        try
+        {
+            var code = await child.Completion;
+            if (IsBusy || _daemon.CurrentInstance != null) return;
+            IsDaemonRunning = OwnsDaemon = false;
+            Version = "N/A";
+            CommandOutput = "Daemon stopped.";
+            StatusMessage = $"The application daemon stopped (exit code {code}).";
+            await _notificationService.ShowAsync("ClamAV daemon", StatusMessage, NotificationSeverity.Warning);
+        }
+        catch (Exception ex) { StatusMessage = ex.Message; }
     }
 
     [RelayCommand]

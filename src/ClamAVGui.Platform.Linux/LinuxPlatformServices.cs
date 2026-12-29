@@ -87,7 +87,7 @@ public sealed class LinuxPlatformService : IPlatformService
         SupportsFreshClam = true,
         SupportsNativeOnAccess = File.Exists("/usr/sbin/clamonacc") || File.Exists("/usr/bin/clamonacc"),
         SupportsReactiveMonitoring = true,
-        SupportsScheduling = false,
+        SupportsScheduling = true,
         SupportsNotifications = true,
         SupportsTray = true,
         SupportsStartupRegistration = true
@@ -262,28 +262,5 @@ Categories=Utility;Security;
         }
 
         return Task.CompletedTask;
-    }
-}
-
-public sealed class LinuxSchedulerService : ISchedulerService
-{
-    public Task<IReadOnlyList<ScheduledScan>> GetSchedulesAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult<IReadOnlyList<ScheduledScan>>(Array.Empty<ScheduledScan>());
-    }
-
-    public Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(false);
-    }
-
-    public Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult("Scheduled scans are unavailable on this platform.");
-    }
-
-    public Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult("Scheduled scans are unavailable on this platform.");
     }
 }

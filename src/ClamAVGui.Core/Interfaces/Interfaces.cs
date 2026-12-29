@@ -161,6 +161,7 @@ public interface ISettingsService
 {
     Task<ApplicationSettings> LoadSettingsAsync(CancellationToken cancellationToken = default);
     Task SaveSettingsAsync(ApplicationSettings settings, CancellationToken cancellationToken = default);
+    Task<bool> TryUpdateAsync(Func<ApplicationSettings, bool> change, CancellationToken cancellationToken = default);
 }
 
 public interface IClamAvInstallerService

@@ -42,16 +42,40 @@ public partial class App : Application
             var mainVm = Services.GetRequiredService<MainViewModel>();
             var maintenance = Services.GetRequiredService<ApplicationMaintenance>();
             var lifetime = new CancellationTokenSource();
-            desktop.Exit += (_, _) =>
+            var monitor = Services.GetRequiredService<IFileSystemMonitor>();
+            var daemon = Services.GetRequiredService<IClamAvDaemon>();
+            var background = new List<Task>();
+            void CancelWork()
             {
                 lifetime.Cancel();
                 mainVm.Scan.CancelScan();
                 mainVm.Update.CancelUpdate();
-                _ = Services.GetRequiredService<IFileSystemMonitor>().StopAsync();
+                mainVm.Daemon.StartDaemonCommand.Cancel();
+                mainVm.Settings.InstallEngineCommand.Cancel();
+            }
+
+            desktop.Exit += (_, _) =>
+            {
+                if (lifetime.IsCancellationRequested) return;
+                CancelWork();
+                _ = monitor.StopAsync();
+                _ = daemon.StopAsync();
             };
             desktop.MainWindow = new MainWindow
             {
-                DataContext = mainVm
+                DataContext = mainVm,
+                PrepareCloseAsync = async () =>
+                {
+                    CancelWork();
+                    background.AddRange([
+                        mainVm.Scan.ActiveScan,
+                        mainVm.Update.UpdateSignaturesCommand.ExecutionTask ?? Task.CompletedTask,
+                        mainVm.Daemon.StartDaemonCommand.ExecutionTask ?? Task.CompletedTask,
+                        mainVm.Settings.InstallEngineCommand.ExecutionTask ?? Task.CompletedTask,
+                        monitor.StopAsync(), daemon.StopAsync()
+                    ]);
+                    await Task.WhenAll(background);
+                }
             };
 
             var initialized = false;
@@ -62,6 +86,7 @@ public partial class App : Application
                 try
                 {
                     await mainVm.InitializeAsync();
+                    lifetime.Token.ThrowIfCancellationRequested();
 
                     var args = desktop.Args ?? [];
                     if (args.Length > 0 && args.All(Path.IsPathFullyQualified))
@@ -76,18 +101,36 @@ public partial class App : Application
                         scheduled = settings.IsScheduledScanEnabled &&
                             string.Equals(settings.ScheduledScanPath, args[1], StringComparison.OrdinalIgnoreCase);
                     }
-                    _ = maintenance.RunPeriodicAsync(lifetime.Token);
+                    background.Add(maintenance.RunPeriodicAsync(lifetime.Token));
 
                     if (!scanRequested)
                     {
                         if (mainVm.Settings.StartMonitoring && mainVm.Monitoring.MonitoredPaths.Count > 0)
                             await mainVm.Monitoring.ToggleMonitoringAsync();
-                        await maintenance.RunStartupAsync(false, lifetime.Token);
+                        lifetime.Token.ThrowIfCancellationRequested();
+                        var maintenanceTask = maintenance.RunStartupAsync(false, lifetime.Token);
+                        background.Add(maintenanceTask);
+                        if (Services.GetRequiredService<ISchedulerService>() is InAppSchedulerService scheduler)
+                        {
+                            await maintenanceTask;
+                            lifetime.Token.ThrowIfCancellationRequested();
+                            scheduler.RunningChanged += () =>
+                            {
+                                mainVm.Scheduler.IsRunning = scheduler.IsRunning;
+                                if (scheduler.IsRunning || lifetime.IsCancellationRequested) return;
+                                mainVm.Dashboard.RefreshCommand.Execute(null);
+                                if (mainVm.SelectedTabIndex == 3) mainVm.History.LoadHistoryCommand.Execute(null);
+                                if (mainVm.SelectedTabIndex == 4) mainVm.Quarantine.LoadCommand.Execute(null);
+                            };
+                            background.Add(scheduler.RunAsync(lifetime.Token, maintenance.CheckBeforeScanAsync));
+                        }
                         return;
                     }
                     mainVm.SelectedTabIndex = 1;
-                    if (scheduled) await maintenance.RunStartupAsync(true, lifetime.Token);
-                    else _ = maintenance.RunStartupAsync(false, lifetime.Token);
+                    var startup = maintenance.RunStartupAsync(scheduled, lifetime.Token);
+                    background.Add(startup);
+                    if (scheduled) await startup;
+                    lifetime.Token.ThrowIfCancellationRequested();
                     await mainVm.Scan.StartTargetsAsync(args[1..], scheduled ? ScanOrigin.Scheduled : ScanOrigin.OnDemand);
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -134,7 +177,7 @@ public partial class App : Application
             services.AddSingleton<IPlatformService, MacOsPlatformService>();
             services.AddSingleton<IClamAvBinaryLocator, MacOsClamAvBinaryLocator>();
             services.AddSingleton<IStartupService, MacOsStartupService>();
-            services.AddSingleton<ISchedulerService, MacOsSchedulerService>();
+
             services.AddSingleton<IClamAvInstallerService, MacOsClamAvInstallerService>();
         }
         else
@@ -142,10 +185,15 @@ public partial class App : Application
             services.AddSingleton<IPlatformService, LinuxPlatformService>();
             services.AddSingleton<IClamAvBinaryLocator, LinuxClamAvBinaryLocator>();
             services.AddSingleton<IStartupService, LinuxStartupService>();
-            services.AddSingleton<ISchedulerService, LinuxSchedulerService>();
+
             services.AddSingleton<IClamAvInstallerService, LinuxClamAvInstallerService>();
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton<ISchedulerService, InAppSchedulerService>();
+        }
         services.AddSingleton<IFileSystemMonitor, FileSystemMonitor>();
         services.AddSingleton<IFileDialogService, AvaloniaFileDialogService>();
         services.AddSingleton<INotificationService, AvaloniaNotificationService>();
@@ -245,8 +293,10 @@ public partial class App : Application
             var locator = sp.GetRequiredService<IClamAvBinaryLocator>();
             var settings = sp.GetRequiredService<ISettingsService>();
             var parser = sp.GetRequiredService<IClamAvOutputParser>();
+            var daemon = sp.GetRequiredService<IClamAvDaemon>();
             return new ClamdBackend(protocol, async () =>
             {
+                if (daemon.CurrentInstance is { } managed) return managed.Endpoint;
                 var s = await settings.LoadSettingsAsync();
                 var inst = await locator.FindInstallationAsync(s);
                 var cfg = await configProvider.LoadAsync(inst);

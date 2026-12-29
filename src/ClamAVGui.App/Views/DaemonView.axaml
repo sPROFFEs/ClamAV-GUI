@@ -8,17 +8,16 @@
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="ClamAV Daemon Service (clamd)" FontSize="26" FontWeight="Bold"/>
-                <TextBlock Text="Resident scanner service providing high-throughput local engine sockets." FontSize="13" Opacity="0.7"/>
+                <TextBlock Text="Only the daemon started by this window can be stopped here. It stops automatically when you exit." TextWrapping="Wrap" FontSize="13" Opacity="0.7"/>
             </StackPanel>
 
             <!-- Daemon Status Card -->
             <Border Classes="clamav-card">
-                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
-                    <PathIcon Grid.Column="0" Grid.RowSpan="3" Data="{StaticResource IconDaemon}" Width="36" Height="36" Foreground="#C41E3A" VerticalAlignment="Center" Margin="0,0,20,0"/>
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
+                    <PathIcon Grid.Column="0" Grid.RowSpan="2" Data="{StaticResource IconDaemon}" Width="36" Height="36" Foreground="#C41E3A" VerticalAlignment="Center" Margin="0,0,20,0"/>
 
                     <TextBlock Grid.Column="1" Grid.Row="0" Text="{Binding StatusMessage}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding Version, StringFormat='Engine version: {0}'}" FontSize="12" Opacity="0.8" Margin="0,4,0,4"/>
-                    <TextBlock Grid.Column="1" Grid.Row="2" Text="{Binding Stats, StringFormat='Process statistics: {0}'}" FontSize="12" Opacity="0.7"/>
                 </Grid>
             </Border>
 
@@ -32,6 +31,8 @@
                         <Button Classes="clamav-secondary" Content="Reload signatures" Command="{Binding ReloadDatabaseCommand}" IsEnabled="{Binding IsDaemonRunning}" Margin="0,0,10,10"/>
                         <Button Classes="clamav-secondary" Content="Refresh status" Command="{Binding RefreshStatusCommand}" Margin="0,0,10,10"/>
                     </WrapPanel>
+                    <Button Classes="clamav-secondary" Content="Cancel startup" Command="{Binding StartDaemonCancelCommand}"
+                            IsVisible="{Binding StartDaemonCommand.IsRunning}"/>
                 </StackPanel>
             </Border>
 
@@ -39,7 +40,7 @@
             <Border Classes="clamav-card" Padding="0">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
-                        <TextBlock Text="Service Output Stream" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                        <TextBlock Text="Daemon statistics and command results" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                     </Border>
                     <ScrollViewer MaxHeight="220" Margin="16">
                         <Panel>

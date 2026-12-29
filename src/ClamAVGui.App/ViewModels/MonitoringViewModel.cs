@@ -11,6 +11,7 @@ namespace ClamAVGui.App.ViewModels;
 public sealed partial class MonitoringViewModel : ViewModelBase
 {
     private readonly IFileSystemMonitor _monitor;
+    private ApplicationSettings? _loadedSettings;
     private readonly IPlatformService _platform;
     private readonly IScanCoordinator _scanCoordinator;
     private readonly ISettingsService _settingsService;
@@ -97,7 +98,14 @@ public sealed partial class MonitoringViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadSettingsAsync()
     {
-        var s = await _settingsService.LoadSettingsAsync();
+        ApplicationSettings s;
+        try { s = await _settingsService.LoadSettingsAsync(); }
+        catch (Exception ex)
+        {
+            await _notificationService.ShowAsync("Monitoring", ex.Message, NotificationSeverity.Error);
+            return;
+        }
+        _loadedSettings = s;
         MonitoredPaths.Clear();
         foreach (var p in s.MonitoredPaths ?? []) MonitoredPaths.Add(p);
 
@@ -233,11 +241,12 @@ public sealed partial class MonitoringViewModel : ViewModelBase
     {
         try
         {
-            var s = await _settingsService.LoadSettingsAsync();
+            var s = (_loadedSettings ?? await _settingsService.LoadSettingsAsync()) with { };
             s.MonitoredPaths = MonitoredPaths.ToList();
             s.MonitoringExclusions = ExcludedPaths.ToList();
             s.MonitoringFilters = Filters.ToList();
             await _settingsService.SaveSettingsAsync(s);
+            _loadedSettings = s;
         }
         catch (Exception ex)
         {

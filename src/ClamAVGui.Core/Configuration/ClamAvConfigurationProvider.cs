@@ -37,10 +37,9 @@ public sealed class ClamAvConfigurationProvider : IClamAvConfigurationProvider
         ClamdEndpoint? endpoint = null;
         var directives = new List<ClamAvConfigDirective>();
 
-        if (File.Exists(clamdConf))
+        if (await ReadConfigAsync(clamdConf, cancellationToken) is { } daemonConfig)
         {
-            var content = await File.ReadAllTextAsync(clamdConf, cancellationToken);
-            var parsed = _parser.Parse(content);
+            var parsed = _parser.Parse(daemonConfig);
             directives.AddRange(parsed);
 
             clamdDb = _parser.GetDirectiveValue(parsed, "DatabaseDirectory");
@@ -60,10 +59,9 @@ public sealed class ClamAvConfigurationProvider : IClamAvConfigurationProvider
             }
         }
 
-        if (File.Exists(freshclamConf))
+        if (await ReadConfigAsync(freshclamConf, cancellationToken) is { } updateConfig)
         {
-            var content = await File.ReadAllTextAsync(freshclamConf, cancellationToken);
-            var parsed = _parser.Parse(content);
+            var parsed = _parser.Parse(updateConfig);
             freshclamDb = _parser.GetDirectiveValue(parsed, "DatabaseDirectory");
         }
 
@@ -78,6 +76,18 @@ public sealed class ClamAvConfigurationProvider : IClamAvConfigurationProvider
             ConfigPath = File.Exists(clamdConf) ? clamdConf : null,
             Directives = directives
         };
+    }
+
+    private async Task<string?> ReadConfigAsync(string path, CancellationToken token)
+    {
+        if (!File.Exists(path)) return null;
+        try { return await File.ReadAllTextAsync(path, token); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Distributions can restrict freshclam.conf to the service account.
+            _logger.LogWarning(ex, "Could not read optional configuration {Path}", path);
+            return null;
+        }
     }
 
     public async Task<string> InitializeManagedConfigAsync(
@@ -143,7 +153,11 @@ public sealed class ClamAvConfigurationProvider : IClamAvConfigurationProvider
     {
         var tempFile = destinationPath + ".tmp." + Guid.NewGuid().ToString("N");
         // clamd/freshclam treat a UTF-8 BOM as part of the first directive.
-        await File.WriteAllTextAsync(tempFile, content, new UTF8Encoding(false), cancellationToken);
-        File.Move(tempFile, destinationPath, overwrite: true);
+        try
+        {
+            await File.WriteAllTextAsync(tempFile, content, new UTF8Encoding(false), cancellationToken);
+            File.Move(tempFile, destinationPath, overwrite: true);
+        }
+        finally { File.Delete(tempFile); }
     }
 }

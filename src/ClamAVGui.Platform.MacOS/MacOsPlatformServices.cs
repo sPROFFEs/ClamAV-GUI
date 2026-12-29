@@ -44,7 +44,7 @@ public sealed class MacOsPlatformService : IPlatformService
         SupportsFreshClam = true,
         SupportsNativeOnAccess = false,
         SupportsReactiveMonitoring = true,
-        SupportsScheduling = false,
+        SupportsScheduling = true,
         SupportsNotifications = true,
         SupportsTray = true,
         SupportsStartupRegistration = true
@@ -197,28 +197,5 @@ public sealed class MacOsStartupService : IStartupService
         }
 
         return Task.CompletedTask;
-    }
-}
-
-public sealed class MacOsSchedulerService : ISchedulerService
-{
-    public Task<IReadOnlyList<ScheduledScan>> GetSchedulesAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult<IReadOnlyList<ScheduledScan>>(Array.Empty<ScheduledScan>());
-    }
-
-    public Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(false);
-    }
-
-    public Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult("Scheduled scans are unavailable on this platform.");
-    }
-
-    public Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult("Scheduled scans are unavailable on this platform.");
     }
 }

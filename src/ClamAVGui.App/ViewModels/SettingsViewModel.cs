@@ -15,6 +15,7 @@ public sealed record RetentionPeriod(int Days, string Label);
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    private ApplicationSettings? _loadedSettings;
     private readonly IClamAvBinaryLocator _binaryLocator;
     private readonly IStartupService _startupService;
     private readonly IFileDialogService _fileDialogService;
@@ -47,7 +48,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private RetentionPeriod? _quarantineRetention;
 
     public bool SupportsWindowsEventLog => _eventLogSetup != null;
-    public bool SupportsScheduledScanUpdates => _updateScheduler != null;
     public IReadOnlyList<RetentionPeriod> RetentionPeriods { get; } =
     [
         new(0, "Keep everything"), new(3, "3 days"), new(7, "1 week"), new(14, "2 weeks"),
@@ -222,7 +222,15 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadSettingsAsync()
     {
-        var s = await _settingsService.LoadSettingsAsync();
+        ApplicationSettings s;
+        try { s = await _settingsService.LoadSettingsAsync(); }
+        catch (Exception ex)
+        {
+            StatusMessage = ex.Message;
+            await _notificationService.ShowAsync("Settings", StatusMessage, NotificationSeverity.Error);
+            return;
+        }
+        _loadedSettings = s;
         CustomClamAvPath = s.CustomClamAvPath ?? string.Empty;
         CustomDatabaseDirectory = s.CustomDatabaseDirectory ?? string.Empty;
         CustomQuarantinePath = s.CustomQuarantinePath ?? string.Empty;
@@ -347,6 +355,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
             var engine = await installer.ActivateInstalledEngineAsync(selected.Directory);
             CustomClamAvPath = engine.Directory;
+            _loadedSettings = _loadedSettings?.WithActivatedEngine(engine.Directory);
             SetActiveEngine(engine.Directory, engine.Version, Path.Combine(engine.Directory, "clamscan.exe"));
             DownloadedEngineStatus = $"Now using {engine.Label}.";
             if (EngineSettingsSaved != null) await EngineSettingsSaved();
@@ -548,7 +557,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private async Task SaveCoreAsync()
     {
         if (IsInstallingEngine || IsManagingDownloadedEngines) return;
-        var s = await _settingsService.LoadSettingsAsync();
+        var s = (_loadedSettings ?? await _settingsService.LoadSettingsAsync()) with { };
         if (!string.IsNullOrWhiteSpace(CustomQuarantinePath) &&
             (!Path.IsPathFullyQualified(CustomQuarantinePath.Trim()) || File.Exists(CustomQuarantinePath.Trim())))
             throw new ArgumentException("Choose an absolute folder path for quarantine.");
@@ -600,7 +609,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         s.LeaveTemps = LeaveTemps;
 
         await _settingsService.SaveSettingsAsync(s);
-        ApplyAppearance(s);
+        var requestedStartup = StartOnLogin;
+        await LoadSettingsAsync();
+        StartOnLogin = requestedStartup;
+        s = _loadedSettings ?? s;
         var startupFailed = false;
         if (await _startupService.IsStartOnLoginEnabledAsync() != StartOnLogin)
         {

@@ -6,27 +6,19 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ClamAVGui.App.ViewModels;
 
-public sealed partial class DiagnosticsViewModel : ViewModelBase
+public sealed partial class DiagnosticsViewModel(IDiagnosticsService diagnostics,
+    INotificationService notifications, IFileDialogService dialogs) : ViewModelBase
 {
-    private readonly IDiagnosticsService _diagnosticsService;
-    private readonly INotificationService _notificationService;
-
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanExport))]
     private DiagnosticsReport? _report;
 
     [ObservableProperty]
-    private string _formattedReport = string.Empty;
+    private string _formattedReport = "Run a health check to see the status of ClamAV.";
 
-    [ObservableProperty]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanExport))]
     private bool _isBusy;
 
-    public DiagnosticsViewModel(
-        IDiagnosticsService diagnosticsService,
-        INotificationService notificationService)
-    {
-        _diagnosticsService = diagnosticsService;
-        _notificationService = notificationService;
-    }
+    public bool CanExport => Report != null && !IsBusy;
 
     [RelayCommand]
     public async Task RefreshReportAsync()
@@ -34,43 +26,48 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            Report = await _diagnosticsService.CollectReportAsync();
-            FormattedReport = _diagnosticsService.FormatReport(Report, redactSensitivePaths: true);
+            Report = await diagnostics.CollectReportAsync();
+            FormattedReport = diagnostics.FormatReport(Report);
         }
         catch (Exception ex)
         {
             Report = null;
             FormattedReport = $"Could not collect diagnostics. {ex.Message}";
         }
-        finally
-        {
-            IsBusy = false;
-        }
+        finally { IsBusy = false; }
     }
 
     [RelayCommand]
-    public async Task CopyRedactedReportAsync()
+    public Task CopyRedactedReportAsync() => CopyAsync(true);
+
+    [RelayCommand]
+    public Task CopyFullReportAsync() => CopyAsync(false);
+
+    private async Task CopyAsync(bool redact)
     {
         if (Report == null) return;
-        var text = _diagnosticsService.FormatReport(Report, redactSensitivePaths: true);
-        await SetClipboardTextAsync(text);
-        await _notificationService.ShowAsync("Copied", "Redacted diagnostics copied to clipboard.");
+        try
+        {
+            if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
+                desktop.MainWindow?.Clipboard is not { } clipboard)
+                throw new InvalidOperationException("The system clipboard is unavailable.");
+            await clipboard.SetTextAsync(diagnostics.FormatReport(Report, redact));
+            await notifications.ShowAsync("Copied", redact ? "Redacted diagnostics copied." : "Full diagnostics copied, including local paths.");
+        }
+        catch (Exception ex) { await notifications.ShowAsync("Cannot copy diagnostics", ex.Message, NotificationSeverity.Error); }
     }
 
     [RelayCommand]
-    public async Task CopyFullReportAsync()
+    public async Task SaveRedactedReportAsync()
     {
-        if (Report == null) return;
-        var text = _diagnosticsService.FormatReport(Report, redactSensitivePaths: false);
-        await SetClipboardTextAsync(text);
-        await _notificationService.ShowAsync("Copied", "Full diagnostics report copied to clipboard.");
-    }
-
-    private static async Task SetClipboardTextAsync(string text)
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow?.Clipboard != null)
+        if (Report is not { } report) return;
+        try
         {
-            await desktop.MainWindow.Clipboard.SetTextAsync(text);
+            var path = await dialogs.SaveFileAsync("Save redacted diagnostics", $"ClamAV_Diagnostics_{report.CollectedUtc:yyyyMMdd_HHmmss}.txt");
+            if (string.IsNullOrEmpty(path)) return;
+            await File.WriteAllTextAsync(path, diagnostics.FormatReport(report));
+            await notifications.ShowAsync("Diagnostics saved", path);
         }
+        catch (Exception ex) { await notifications.ShowAsync("Cannot save diagnostics", ex.Message, NotificationSeverity.Error); }
     }
 }

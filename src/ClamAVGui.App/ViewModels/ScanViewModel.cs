@@ -155,9 +155,16 @@ public sealed partial class ScanViewModel : ViewModelBase
         }
     }
 
-    public async Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
+    public Task ActiveScan { get; private set; } = Task.CompletedTask;
+
+    public Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
     {
-        if (IsScanning || paths.Count == 0) return;
+        if (IsScanning || paths.Count == 0) return Task.CompletedTask;
+        return ActiveScan = ScanAsync(paths, origin);
+    }
+
+    private async Task ScanAsync(IReadOnlyList<string> paths, ScanOrigin origin)
+    {
 
         IsScanning = true;
         SelectedTargetPath = paths.Count == 1 ? paths[0] : string.Empty;
