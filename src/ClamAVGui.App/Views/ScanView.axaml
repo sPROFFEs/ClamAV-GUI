@@ -83,7 +83,14 @@
                     <ScrollViewer Name="WideProgress" MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
                             <Border Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="12,9">
-                                <Grid ColumnDefinitions="*,72,150,88,160">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*" MinWidth="120" MaxWidth="280"/>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="88"/>
+                                        <ColumnDefinition Width="*" MinWidth="140"/>
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="Target" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
                                     <TextBlock Grid.Column="1" Text="Done" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
                                     <TextBlock Grid.Column="2" Text="Files" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
@@ -96,7 +103,14 @@
                                     <DataTemplate x:DataType="vm:TargetProgressRow">
                                         <Border Padding="12,8" BorderThickness="0,0,0,1"
                                                 BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-                                            <Grid ColumnDefinitions="*,72,150,88,160">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="2*" MinWidth="120" MaxWidth="280"/>
+                                                    <ColumnDefinition Width="72"/>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="88"/>
+                                                    <ColumnDefinition Width="*" MinWidth="140"/>
+                                                </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" Text="{Binding Path}" FontSize="14"
                                                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                            ToolTip.Tip="{Binding Path}" Margin="0,0,10,0" VerticalAlignment="Center"/>
