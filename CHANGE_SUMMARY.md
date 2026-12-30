@@ -53,6 +53,11 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Existing single-target daily schedules remain supported. Offline network paths can be saved and are checked when scanning.
 - Added tests for weekly recurrence, duplicate prevention, legacy schedules and target validation.
 
+## Scheduler target-list crash fix
+
+- Fixed a runtime type-resolution exception when the scheduler renders a selected folder. The remove button now uses a code-behind handler.
+- Added a headless Avalonia test that renders a saved target and removes it. The original template fails this test with the same exception seen in the crash log.
+
 ## Main files
 
 | Area | Files |

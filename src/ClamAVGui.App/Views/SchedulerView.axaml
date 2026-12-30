@@ -38,8 +38,7 @@
                                     <Grid ColumnDefinitions="*,Auto" Margin="0,3">
                                         <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding}" VerticalAlignment="Center"/>
                                         <Button Grid.Column="1" Classes="clamav-secondary" Content="Remove" Margin="8,0,0,0"
-                                                Command="{Binding $parent[UserControl].((vm:SchedulerViewModel)DataContext).RemoveTargetCommand}"
-                                                CommandParameter="{Binding}"/>
+                                                Click="OnRemoveTargetClick" Tag="{Binding}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
