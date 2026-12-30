@@ -20,8 +20,9 @@ public sealed class InAppSchedulerService(
 
     private static bool TryRead(ApplicationSettings config, out TimeOnly time) =>
         TimeOnly.TryParseExact(config.ScheduledScanTime, "HH:mm", CultureInfo.InvariantCulture,
-            DateTimeStyles.None, out time) && !string.IsNullOrWhiteSpace(config.ScheduledScanPath) &&
-            Path.IsPathFullyQualified(config.ScheduledScanPath);
+            DateTimeStyles.None, out time) && ScheduledScanPlan.GetPaths(config) is { Count: > 0 and <= ScanLimits.MaxOnDemandTargets } paths &&
+        paths.All(Path.IsPathFullyQualified) && Enum.IsDefined(config.ScheduledScanFrequency) &&
+        Enum.IsDefined(config.ScheduledScanDay);
 
     public async Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default)
     {
@@ -29,26 +30,34 @@ public sealed class InAppSchedulerService(
         return config.IsScheduledScanEnabled && TryRead(config, out _);
     }
 
-    public async Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay,
-        CancellationToken cancellationToken = default)
+    public Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay,
+        CancellationToken cancellationToken = default) =>
+        CreateOrUpdateScanTaskAsync([targetPath], timeOfDay, ScheduledScanFrequency.Daily, DayOfWeek.Sunday, cancellationToken);
+
+    public async Task<string> CreateOrUpdateScanTaskAsync(IReadOnlyList<string> paths, TimeSpan timeOfDay,
+        ScheduledScanFrequency frequency, DayOfWeek day, CancellationToken cancellationToken = default)
     {
-        var path = Path.GetFullPath(targetPath);
-        if (!Directory.Exists(path)) throw new DirectoryNotFoundException("Choose an existing folder.");
+        var targets = ScheduledScanPlan.NormalizePaths(paths);
+        if (!Enum.IsDefined(frequency) || !Enum.IsDefined(day)) throw new ArgumentException("Invalid schedule frequency or day.");
         var time = TimeOnly.FromTimeSpan(timeOfDay);
         var label = time.ToString("HH:mm", CultureInfo.InvariantCulture);
         await settings.TryUpdateAsync(config =>
         {
-            if (config.IsScheduledScanEnabled && config.ScheduledScanPath == path && config.ScheduledScanTime == label)
-                return false;
+            var existing = ScheduledScanPlan.GetPaths(config);
+            if (config.IsScheduledScanEnabled && existing.SequenceEqual(targets) && config.ScheduledScanTime == label &&
+                config.ScheduledScanFrequency == frequency && config.ScheduledScanDay == day) return false;
             var now = clock.GetLocalNow().DateTime;
-            config.ScheduledScanPath = path;
+            config.ScheduledScanPath = targets[0];
+            config.ScheduledScanPaths = targets.ToList();
             config.ScheduledScanTime = label;
+            config.ScheduledScanFrequency = frequency;
+            config.ScheduledScanDay = day;
             config.IsScheduledScanEnabled = true;
-            // Saving an already past time schedules the first check for tomorrow.
+            // A newly saved schedule starts at the next occurrence.
             config.LastInAppScanDate = TimeOnly.FromDateTime(now) >= time ? DateOnly.FromDateTime(now) : null;
             return true;
         }, cancellationToken);
-        return $"Daily scan saved for {label} local time.";
+        return $"{frequency} scan saved for {label} local time.";
     }
 
     public async Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
@@ -58,9 +67,8 @@ public sealed class InAppSchedulerService(
             config.IsScheduledScanEnabled = false;
             return true;
         }, cancellationToken);
-        return "Daily scan disabled.";
+        return "Scheduled scan disabled.";
     }
-
     public async Task RunDueAsync(CancellationToken token = default,
         Func<CancellationToken, Task>? checkDefinitions = null)
     {
@@ -68,6 +76,7 @@ public sealed class InAppSchedulerService(
         var today = DateOnly.FromDateTime(now);
         bool Due(ApplicationSettings config) => config.IsScheduledScanEnabled &&
             (config.LastInAppScanDate == null || config.LastInAppScanDate < today) &&
+            (config.ScheduledScanFrequency != ScheduledScanFrequency.Weekly || now.DayOfWeek == config.ScheduledScanDay) &&
             TryRead(config, out var time) && TimeOnly.FromDateTime(now) >= time;
 
         if (!Due(await settings.LoadSettingsAsync(token))) return;
@@ -83,7 +92,7 @@ public sealed class InAppSchedulerService(
             request = new ScanRequest
             {
                 Origin = ScanOrigin.Scheduled,
-                Targets = [new ScanTarget { Path = config.ScheduledScanPath!, Type = ScanTargetType.Directory }],
+                Targets = ScheduledScanPlan.GetPaths(config).Select(path => new ScanTarget { Path = path, Type = ScanTargetType.Directory }).ToArray(),
                 Profile = new ScanProfile
                 {
                     HeuristicAlerts = config.HeuristicAlerts, ScanEncryptedArchives = config.ScanEncrypted,
@@ -99,7 +108,7 @@ public sealed class InAppSchedulerService(
         try
         {
             RunningChanged?.Invoke();
-            await notifications.ShowAsync("Daily scan", "Starting. You can cancel this scan in Scan scheduler.", cancellationToken: token);
+            await notifications.ShowAsync("Scheduled scan", "Starting. You can cancel this scan in Scan scheduler.", cancellationToken: token);
             if (shouldUpdate && checkDefinitions != null)
                 await checkDefinitions(active.Token);
             active.Token.ThrowIfCancellationRequested();
@@ -110,11 +119,11 @@ public sealed class InAppSchedulerService(
                 : result.Verdict == ScanVerdict.Clean && result.Errors.Count == 0 && result.ReportSaveError == null
                     ? NotificationSeverity.Information : NotificationSeverity.Warning;
             var detail = result.ReportSaveError ?? "See Protection history for details.";
-            await notifications.ShowAsync("Daily scan", $"{result.Verdict}. {detail}", severity, token);
+            await notifications.ShowAsync("Scheduled scan", $"{result.Verdict}. {detail}", severity, token);
         }
         catch (OperationCanceledException) when (active.IsCancellationRequested && !token.IsCancellationRequested)
         {
-            await notifications.ShowAsync("Daily scan", "Cancelled.", NotificationSeverity.Warning, token);
+            await notifications.ShowAsync("Scheduled scan", "Cancelled.", NotificationSeverity.Warning, token);
         }
         finally
         {
@@ -139,8 +148,8 @@ public sealed class InAppSchedulerService(
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
                     if (lastError == ex.Message) continue;
-                    logger.LogWarning(ex, "Daily scan failed");
-                    await notifications.ShowAsync("Daily scan failed", ex.Message, NotificationSeverity.Error, token);
+                    logger.LogWarning(ex, "Scheduled scan failed");
+                    await notifications.ShowAsync("Scheduled scan failed", ex.Message, NotificationSeverity.Error, token);
                     lastError = ex.Message;
                 }
             } while (await timer.WaitForNextTickAsync(token));

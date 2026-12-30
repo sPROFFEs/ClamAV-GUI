@@ -5,50 +5,65 @@
              x:DataType="vm:SchedulerViewModel">
     <ScrollViewer Margin="36,28">
         <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
-            <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Automated Scan Scheduler" FontSize="26" FontWeight="Bold"/>
-                <TextBlock Text="Windows Task Scheduler launches the app at the selected local time." FontSize="13" Opacity="0.8"
-                           IsVisible="{Binding !UsesInAppTimer}" TextWrapping="Wrap"/>
-                <TextBlock Text="Keep ClamAV GUI running for daily scans. If it was closed at the scheduled time, opening it later that day runs the missed scan once." FontSize="13" Opacity="0.8"
-                           IsVisible="{Binding UsesInAppTimer}" TextWrapping="Wrap"/>
+                <TextBlock Text="Windows Task Scheduler launches the app at the selected local time while you are signed in."
+                           FontSize="13" Opacity="0.8" IsVisible="{Binding !UsesInAppTimer}" TextWrapping="Wrap"/>
+                <TextBlock Text="Keep ClamAV GUI running for scheduled scans. A missed scan can run later on its scheduled day."
+                           FontSize="13" Opacity="0.8" IsVisible="{Binding UsesInAppTimer}" TextWrapping="Wrap"/>
             </StackPanel>
-
             <Border Classes="clamav-card" IsVisible="{Binding IsRunning}">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Daily scan in progress" FontWeight="SemiBold" FontSize="15"/>
+                    <TextBlock Text="Scheduled scan in progress" FontWeight="SemiBold" FontSize="15"/>
                     <ProgressBar IsIndeterminate="{Binding IsRunning}" Height="4"/>
                     <Button Classes="clamav-secondary" Content="Cancel this scan" Command="{Binding CancelScanCommand}"/>
                 </StackPanel>
             </Border>
-
             <Border Classes="clamav-card" IsEnabled="{Binding !IsBusy}">
                 <StackPanel Spacing="16">
-                    <TextBlock Text="Daily Background Scan" FontWeight="SemiBold" FontSize="16"/>
+                    <TextBlock Text="Background scan" FontWeight="SemiBold" FontSize="16"/>
                     <TextBlock Text="Schedule enabled" IsVisible="{Binding IsScheduledScanEnabled}"/>
                     <TextBlock Text="Schedule disabled" IsVisible="{Binding !IsScheduledScanEnabled}"/>
-
+                    <TextBlock Text="Add up to 10 folders, drives or network shares. Use UNC paths for network shares when possible."
+                               FontSize="13" Opacity="0.8" TextWrapping="Wrap"/>
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                        <TextBox Text="{Binding TargetInput}" Watermark="C:\ or \\server\share" Margin="0,0,8,0"/>
+                        <Button Grid.Column="1" Classes="clamav-secondary" Content="Browse..." Command="{Binding BrowseTargetCommand}" Margin="0,0,8,0"/>
+                        <Button Grid.Column="2" Classes="clamav-secondary" Content="Add path" Command="{Binding AddTargetCommand}"/>
+                    </Grid>
+                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding ScheduledTargets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding}" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Classes="clamav-secondary" Content="Remove" Margin="8,0,0,0"
+                                                Command="{Binding $parent[UserControl].((vm:SchedulerViewModel)DataContext).RemoveTargetCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
                     <StackPanel Spacing="6">
-                        <TextBlock Text="Target Directory to Scan" FontSize="12" Opacity="0.8"/>
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBox Grid.Column="0" Text="{Binding ScheduledScanPath}" Watermark="Select a directory to scan daily..." Margin="0,0,8,0"/>
-                            <Button Grid.Column="1" Classes="clamav-secondary" Content="Browse..." Command="{Binding BrowsePathCommand}"/>
-                        </Grid>
+                        <TextBlock Text="Repeat" FontSize="12" Opacity="0.8"/>
+                        <ComboBox ItemsSource="{Binding Frequencies}" SelectedItem="{Binding Frequency}" MaxWidth="200" HorizontalAlignment="Left"/>
                     </StackPanel>
-
+                    <StackPanel Spacing="6" IsVisible="{Binding IsWeekly}">
+                        <TextBlock Text="Day of week" FontSize="12" Opacity="0.8"/>
+                        <ComboBox ItemsSource="{Binding Days}" SelectedItem="{Binding ScheduledDay}" MaxWidth="200" HorizontalAlignment="Left"/>
+                    </StackPanel>
                     <StackPanel Spacing="6">
-                        <TextBlock Text="Scheduled Time (24h format, e.g. 02:00)" FontSize="12" Opacity="0.8"/>
+                        <TextBlock Text="Scheduled time (24h format, e.g. 02:00)" FontSize="12" Opacity="0.8"/>
                         <TextBox Text="{Binding ScheduledScanTime}" MaxWidth="160" HorizontalAlignment="Left"/>
                     </StackPanel>
-
                     <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
-                        <Button Classes="clamav-primary" Content="Save daily scan" Command="{Binding SaveScheduleCommand}"/>
+                        <Button Classes="clamav-primary" Content="Save schedule" Command="{Binding SaveScheduleCommand}"/>
                         <Button Classes="clamav-danger" Content="Disable schedule" Command="{Binding RemoveScheduleCommand}"
                                 IsEnabled="{Binding IsScheduledScanEnabled}"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
-
             <Border Classes="clamav-card" IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13"/>
             </Border>

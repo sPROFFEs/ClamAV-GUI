@@ -95,5 +95,56 @@ public class InAppSchedulerTests : IDisposable
         Assert.Single(_scans.Invocations);
     }
 
+    [Fact]
+    public async Task WeeklyScheduleRunsAllTargetsOnlyOnSelectedDay()
+    {
+        var scheduler = Scheduler();
+        var other = Path.Combine(_root.FullName, "another drive");
+        await scheduler.CreateOrUpdateScanTaskAsync([_root.FullName, other], TimeSpan.FromHours(9),
+            ScheduledScanFrequency.Weekly, DayOfWeek.Friday);
+        _clock.Now = _clock.Now.AddMinutes(2);
+        await Task.WhenAll(scheduler.RunDueAsync(), Scheduler().RunDueAsync());
+        var request = Assert.IsType<ScanRequest>(Assert.Single(_scans.Invocations).Arguments[0]);
+        Assert.Equal(new[] { _root.FullName, other }, request.Targets.Select(t => t.Path));
+        Assert.All(request.Targets, t => Assert.Equal(ScanTargetType.Directory, t.Type));
+        _clock.Now = _clock.Now.AddDays(1);
+        await scheduler.RunDueAsync();
+        Assert.Single(_scans.Invocations);
+        _clock.Now = _clock.Now.AddDays(6);
+        await scheduler.RunDueAsync();
+        Assert.Equal(2, _scans.Invocations.Count);
+    }
+
+    [Fact]
+    public async Task WeeklyScheduleSavedAfterTimeStartsNextWeek()
+    {
+        var scheduler = Scheduler();
+        await scheduler.CreateOrUpdateScanTaskAsync([_root.FullName], TimeSpan.FromHours(8),
+            ScheduledScanFrequency.Weekly, DayOfWeek.Friday);
+        await scheduler.RunDueAsync();
+        _clock.Now = _clock.Now.AddDays(6);
+        await scheduler.RunDueAsync();
+        Assert.Empty(_scans.Invocations);
+        _clock.Now = _clock.Now.AddDays(1);
+        await scheduler.RunDueAsync();
+        Assert.Single(_scans.Invocations);
+    }
+
+    [Fact]
+    public async Task LegacySingleTargetScheduleStillRunsDaily()
+    {
+        var config = new ApplicationSettings
+        {
+            ScheduledScanPath = _root.FullName, ScheduledScanTime = "09:00", IsScheduledScanEnabled = true
+        };
+        await new SettingsService(_root.FullName).SaveSettingsAsync(config);
+        _clock.Now = _clock.Now.AddMinutes(2);
+        await Scheduler().RunDueAsync();
+        var request = Assert.IsType<ScanRequest>(Assert.Single(_scans.Invocations).Arguments[0]);
+        Assert.Equal(_root.FullName, Assert.Single(request.Targets).Path);
+        _clock.Now = _clock.Now.AddDays(1);
+        await Scheduler().RunDueAsync();
+        Assert.Equal(2, _scans.Invocations.Count);
+    }
     public void Dispose() => _root.Delete(true);
 }

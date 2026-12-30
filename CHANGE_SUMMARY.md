@@ -46,6 +46,13 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Routes monitoring file batches to the backend together, avoiding a separate clamscan process and signature load per changed file.
 - Preserves manual target parallelism and the shared scan coordinator. Added routing tests and verified multi-file results with the bundled engine and a harmless local test signature.
 
+## Weekly and multi-target scheduling
+
+- Added daily or weekly schedules with a selectable weekday and up to 10 local or network folders and drives.
+- Windows tasks load the saved target list at launch and exit after the scheduled scan. Linux and macOS use the in-app timer.
+- Existing single-target daily schedules remain supported. Offline network paths can be saved and are checked when scanning.
+- Added tests for weekly recurrence, duplicate prevention, legacy schedules and target validation.
+
 ## Main files
 
 | Area | Files |

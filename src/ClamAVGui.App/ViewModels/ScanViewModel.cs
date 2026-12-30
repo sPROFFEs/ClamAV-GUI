@@ -346,6 +346,10 @@ public sealed partial class ScanViewModel : ViewModelBase
             paths.Count == 1 ? paths[0] : $"{paths.Count} targets", origin);
     }
 
+    public Task StartScheduledTargetsAsync(IReadOnlyList<string> paths) =>
+        StartScanAsync(paths.Select(path => new ScanTarget { Path = path, Type = ScanTargetType.Directory }).ToArray(),
+            ScanOrigin.Scheduled);
+
     private Task StartScanAsync(IReadOnlyList<ScanTarget> targets, ScanOrigin origin = ScanOrigin.OnDemand)
     {
         if (targets.Count == 0) return Task.CompletedTask;

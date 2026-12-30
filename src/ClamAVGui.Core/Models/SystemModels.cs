@@ -172,6 +172,9 @@ public sealed record ApplicationSettings
     public List<string> MonitoringFilters { get; set; } = new();
     public List<string> MonitoringExclusions { get; set; } = new();
     public string? ScheduledScanPath { get; set; }
+    public List<string> ScheduledScanPaths { get; set; } = new();
+    public ScheduledScanFrequency ScheduledScanFrequency { get; set; } = ScheduledScanFrequency.Daily;
+    public DayOfWeek ScheduledScanDay { get; set; } = DayOfWeek.Sunday;
     public string ScheduledScanTime { get; set; } = "02:00";
     public DateOnly? LastInAppScanDate { get; set; }
     public bool IsScheduledScanEnabled { get; set; }

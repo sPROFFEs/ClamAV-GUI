@@ -1,5 +1,7 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using ClamAVGui.Core.Interfaces;
+using ClamAVGui.Core.Models;
 using ClamAVGui.Platform.Interfaces;
 using ClamAVGui.Platform.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -11,57 +13,95 @@ public sealed partial class SchedulerViewModel(ISchedulerService scheduler, ISet
     IFileDialogService dialogs, INotificationService notifications) : ViewModelBase
 {
     public bool UsesInAppTimer => scheduler.UsesInAppTimer;
+    public IReadOnlyList<ScheduledScanFrequency> Frequencies { get; } = Enum.GetValues<ScheduledScanFrequency>();
+    public IReadOnlyList<DayOfWeek> Days { get; } = Enum.GetValues<DayOfWeek>();
+    public ObservableCollection<string> ScheduledTargets { get; } = [];
 
-    [ObservableProperty] private string _scheduledScanPath = string.Empty;
+    [ObservableProperty] private string _targetInput = string.Empty;
     [ObservableProperty] private string _scheduledScanTime = "02:00";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsWeekly))]
+    private ScheduledScanFrequency _frequency = ScheduledScanFrequency.Daily;
+    [ObservableProperty] private DayOfWeek _scheduledDay = DayOfWeek.Sunday;
+    public bool IsWeekly => Frequency == ScheduledScanFrequency.Weekly;
     [ObservableProperty] private bool _isScheduledScanEnabled;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isRunning;
+    [ObservableProperty] private string _statusMessage = string.Empty;
 
     [RelayCommand]
     private void CancelScan() => (scheduler as InAppSchedulerService)?.CancelCurrentScan();
-
-    [ObservableProperty] private string _statusMessage = string.Empty;
 
     [RelayCommand]
     public Task LoadAsync() => RunAsync(async () =>
     {
         var config = await settings.LoadSettingsAsync();
-        ScheduledScanPath = config.ScheduledScanPath ?? string.Empty;
+        ScheduledTargets.Clear();
+        foreach (var path in ScheduledScanPlan.GetPaths(config)) ScheduledTargets.Add(path);
         ScheduledScanTime = config.ScheduledScanTime;
+        Frequency = config.ScheduledScanFrequency;
+        ScheduledDay = config.ScheduledScanDay;
         IsScheduledScanEnabled = await scheduler.IsScheduledScanConfiguredAsync();
     });
 
-    [RelayCommand]
-    public Task BrowsePathAsync() => RunAsync(async () =>
+    private void AddTarget(string path)
     {
-        var path = await dialogs.SelectFolderAsync("Select a folder for the daily scan");
-        if (!string.IsNullOrWhiteSpace(path)) ScheduledScanPath = path;
+        var normalized = ScheduledScanPlan.NormalizePaths([path])[0];
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        if (ScheduledTargets.Contains(normalized, comparer)) return;
+        if (ScheduledTargets.Count >= ScanLimits.MaxOnDemandTargets)
+            throw new ArgumentException($"A schedule can contain at most {ScanLimits.MaxOnDemandTargets} targets.");
+        ScheduledTargets.Add(normalized);
+    }
+
+    [RelayCommand]
+    public Task AddTargetAsync() => RunAsync(() =>
+    {
+        AddTarget(TargetInput);
+        TargetInput = string.Empty;
+        return Task.CompletedTask;
     });
+
+    [RelayCommand]
+    public Task BrowseTargetAsync() => RunAsync(async () =>
+    {
+        var path = await dialogs.SelectFolderAsync("Select a folder or drive to schedule");
+        if (!string.IsNullOrWhiteSpace(path)) AddTarget(path);
+    });
+
+    [RelayCommand]
+    private void RemoveTarget(string? path)
+    {
+        if (path != null && !IsBusy) ScheduledTargets.Remove(path);
+    }
 
     [RelayCommand]
     public Task SaveScheduleAsync() => RunAsync(async () =>
     {
-        var path = ScheduledScanPath.Trim().Trim('"');
-        if (!Directory.Exists(path)) throw new ArgumentException("Choose an existing folder to scan.");
+        if (!string.IsNullOrWhiteSpace(TargetInput))
+        {
+            AddTarget(TargetInput);
+            TargetInput = string.Empty;
+        }
+        var paths = ScheduledScanPlan.NormalizePaths(ScheduledTargets);
         if (!TimeOnly.TryParseExact(ScheduledScanTime.Trim(), "HH:mm", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var time))
             throw new ArgumentException("Enter a 24-hour time such as 02:00.");
 
-        path = Path.GetFullPath(path);
         var label = time.ToString("HH:mm", CultureInfo.InvariantCulture);
-        var message = await scheduler.CreateOrUpdateDailyScanTaskAsync(path, time.ToTimeSpan());
+        var message = await scheduler.CreateOrUpdateScanTaskAsync(paths, time.ToTimeSpan(), Frequency, ScheduledDay);
         if (!UsesInAppTimer)
         {
             await settings.TryUpdateAsync(config =>
             {
-                config.ScheduledScanPath = path;
+                config.ScheduledScanPath = paths[0];
+                config.ScheduledScanPaths = paths.ToList();
                 config.ScheduledScanTime = label;
+                config.ScheduledScanFrequency = Frequency;
+                config.ScheduledScanDay = ScheduledDay;
                 config.IsScheduledScanEnabled = true;
                 return true;
             });
         }
-        ScheduledScanPath = path;
         ScheduledScanTime = label;
         IsScheduledScanEnabled = true;
         StatusMessage = message;
@@ -72,13 +112,7 @@ public sealed partial class SchedulerViewModel(ISchedulerService scheduler, ISet
     {
         var message = await scheduler.RemoveDailyScanTaskAsync();
         if (!UsesInAppTimer)
-        {
-            await settings.TryUpdateAsync(config =>
-            {
-                config.IsScheduledScanEnabled = false;
-                return true;
-            });
-        }
+            await settings.TryUpdateAsync(config => { config.IsScheduledScanEnabled = false; return true; });
         IsScheduledScanEnabled = false;
         StatusMessage = message;
     });

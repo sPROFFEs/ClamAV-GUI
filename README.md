@@ -76,7 +76,7 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 - **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
 - **Daemon Control (`clamd`)**: Start, stop, and reload the ClamAV daemon using secure local loopback sockets without risking external system daemons.
 - **Real-Time Monitoring**: Debounced filesystem watcher for user-defined folders with inclusion filters and exclusion lists.
-- **Scheduled Scans**: Configure daily scans with Windows Task Scheduler or the built-in timer on Linux and macOS.
+- **Scheduled Scans**: Configure daily or weekly scans of multiple local and network targets with Windows Task Scheduler or the built-in timer on Linux and macOS.
 - **Diagnostics & Health Check**: Automatic validation of engine components, socket connections, and privacy-redacted diagnostic export.
 - **Auto-Detection**: Auto-detects system ClamAV binaries across `$PATH` and standard platform directories in one click.
 
@@ -94,26 +94,15 @@ Under **Real-time protection**, add folders, exclusions and optional patterns su
 
 In **Settings → Appearance and startup**, choose Dark, Light or System, and optionally start monitoring on normal app launches. Scheduled and command-line scans do not start an extra watcher. With minimize on close enabled, Windows and macOS use the tray or menu bar. Linux keeps the window in the taskbar. Use **Exit** to quit.
 
-### Daily scans
+### Daily and weekly scans
 
-Open **Scan scheduler**, choose a folder and enter the local time in 24-hour format. Windows uses Task Scheduler. On Linux and macOS, keep the GUI open or minimized. If you open it after the scheduled time, it catches up once that day. Saving a new schedule with a time that has already passed starts it tomorrow. Launching the GUI just to scan files from the command line does not start the timer.
+Open **Scan scheduler**. Add up to 10 folders, drive roots or UNC shares such as \\server\share. Choose **Daily** or **Weekly**, select a day for weekly scans, enter the local time in 24-hour format, and save. Targets run with the same memory-based concurrency limit as manual scans.
 
-The built-in timer records each attempt before starting it, so two open windows cannot repeat the same task. Choose **Cancel this scan** to stop the current attempt, or **Disable schedule** to stop future runs. Failed or cancelled attempts are not retried that day. You can start a manual scan at any time.
+Windows uses Task Scheduler while the user is signed in. Use UNC paths for network shares where possible, and ensure the signed-in account has read access. Mapped drives must be visible to that account. Targets can be saved while a share is offline. An unavailable target may fail at scan time while other targets continue.
 
-### Diagnostics and troubleshooting
+On Linux and macOS, keep the GUI open or minimized. The timer can catch up later on the scheduled day. Saving after the scheduled time starts at the next occurrence. A scheduled attempt is recorded before it starts to prevent duplicate runs across open windows. Choose **Cancel this scan** to stop an in-app attempt, or **Disable schedule** to stop future runs.
 
-Open **System diagnostics** to check the selected scanner version, signature files, daemon and monitoring status. **Copy redacted** and **Save redacted** omit paths, service addresses and raw error messages. Review **Copy full report** output before sharing it.
-
-When you exit, the GUI cancels active work and stops the daemon it launched. A system daemon remains running. If access to a service configuration file is restricted, the GUI can still use the other readable configuration files.
-
-If two windows edit different preferences, the GUI keeps both changes. If they edit the same preference differently, use **Reload settings** and reapply your change. If the GUI reports invalid JSON, back up the indicated file and repair it or move it aside before restarting. The GUI preserves unreadable settings.
-
-### Scan reports and retention
-
-Completed, failed, and cancelled scans appear in **Protection history**. Select **View** to inspect a report, use the **Detections** filter, or search for a path, threat name or error. Reports include automatic quarantine outcomes. Choose **Export report** on a scan to save JSON with the scan type, targets, verdict, statistics, detections, and errors. Reports may contain local file paths.
-
-In **Settings → History and quarantine retention**, choose separate periods for the history and quarantined files. The default is **Keep everything**. Cleanup runs at startup and periodically while the app is open. Expired quarantined files are permanently deleted. Files moved by an older release without a quarantine entry cannot be matched to their original paths or expired automatically.
-
+Existing daily schedules remain supported. Open and save the scheduler to switch them to the new multi-target format.
 ### Signature updates and proxy
 
 In **Settings → Network and signature updates**, you can check for definitions at startup, every two days, and before scheduled scans. On Windows, the two-day option also registers a Task Scheduler job that can run while the GUI is closed if you are signed in. On Linux and macOS, the in-app interval runs while the GUI is open. A system-managed FreshClam service keeps its own schedule. Offline signature folders are maintained manually.

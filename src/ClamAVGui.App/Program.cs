@@ -9,6 +9,16 @@ internal class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Scheduled tasks launched directly by Windows need the portable data
+        // location that the launcher normally supplies.
+        if (args is ["--scheduled-scan-config", "--portable-root", var portableRoot] &&
+            Path.IsPathFullyQualified(portableRoot))
+        {
+            Environment.SetEnvironmentVariable("CLAMAV_GUI_PORTABLE_ROOT", portableRoot);
+            var engine = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(portableRoot))!, "Engine");
+            var searchPath = Environment.GetEnvironmentVariable("PATH");
+            Environment.SetEnvironmentVariable("PATH", engine + Path.PathSeparator + searchPath);
+        }
         CrashLog.Install();
         if (args is ["--update-definitions"])
         {

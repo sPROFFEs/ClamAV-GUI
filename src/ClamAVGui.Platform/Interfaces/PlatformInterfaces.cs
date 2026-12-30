@@ -78,6 +78,8 @@ public interface ISchedulerService
     bool UsesInAppTimer => false;
     Task<bool> IsScheduledScanConfiguredAsync(CancellationToken cancellationToken = default);
     Task<string> CreateOrUpdateDailyScanTaskAsync(string targetPath, TimeSpan timeOfDay, CancellationToken cancellationToken = default);
+    Task<string> CreateOrUpdateScanTaskAsync(IReadOnlyList<string> paths, TimeSpan timeOfDay,
+        ScheduledScanFrequency frequency, DayOfWeek day, CancellationToken cancellationToken = default);
     Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default);
 }
 

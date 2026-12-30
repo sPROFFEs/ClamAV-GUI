@@ -17,3 +17,7 @@ Long paths in the target list, progress display and results are shortened with a
 ## Real-time monitoring and scan performance
 
 Monitoring coalesces changed files into batches of up to 64. Process-backed scanners receive the paths together so clamscan can load signatures once per batch. Manual multi-target scans retain their configured parallel limit. The scan coordinator serializes monitoring batches and manual scan requests, so pending monitoring work may wait while a manual scan runs. File changes continue to be collected during the scan.
+
+## Scheduled scans
+
+Use Scan scheduler to save up to 10 folders, drives or network shares and choose a daily or weekly local time. Weekly scans run on the selected day. Prefer UNC paths for network shares and ensure the signed-in account has access. See the README for platform scheduling behavior.

@@ -188,6 +188,26 @@ public sealed class WindowsSchedulerService : ISchedulerService, ISignatureUpdat
         return $"Scheduled daily scan at {formattedTime}";
     }
 
+    public async Task<string> CreateOrUpdateScanTaskAsync(IReadOnlyList<string> paths, TimeSpan timeOfDay,
+        ScheduledScanFrequency frequency, DayOfWeek day, CancellationToken cancellationToken = default)
+    {
+        _ = ScheduledScanPlan.NormalizePaths(paths);
+        if (!Enum.IsDefined(frequency) || !Enum.IsDefined(day)) throw new ArgumentException("Invalid schedule frequency or day.");
+        _ = TimeOnly.FromTimeSpan(timeOfDay);
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Could not determine process path.");
+        var action = $"\"{executable}\" --scheduled-scan-config";
+        var portableRoot = Environment.GetEnvironmentVariable("CLAMAV_GUI_PORTABLE_ROOT");
+        if (!string.IsNullOrWhiteSpace(portableRoot))
+            action += $" --portable-root \"{Path.TrimEndingDirectorySeparator(Path.GetFullPath(portableRoot))}\"";
+        var time = timeOfDay.ToString(@"hh\:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var arguments = new List<string> { "/Create", "/F", "/SC", frequency == ScheduledScanFrequency.Weekly ? "WEEKLY" : "DAILY",
+            "/TN", TaskName, "/TR", action, "/ST", time, "/IT" };
+        if (frequency == ScheduledScanFrequency.Weekly)
+            arguments.AddRange(["/D", day.ToString()[..3].ToUpperInvariant(), "/MO", "1"]);
+        var result = await RunSchtasksAsync(arguments.ToArray(), cancellationToken);
+        if (result.ExitCode != 0) throw new InvalidOperationException($"Failed to schedule scan. {result.Output}");
+        return $"Scheduled {frequency.ToString().ToLowerInvariant()} scan at {time} local time.";
+    }
     public async Task<string> RemoveDailyScanTaskAsync(CancellationToken cancellationToken = default)
     {
         var res = await RunSchtasksAsync(["/Delete", "/F", "/TN", TaskName], cancellationToken);
