@@ -1,3 +1,4 @@
+using System.Text;
 using ClamAVGui.Core.Exceptions;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
@@ -42,6 +43,7 @@ public sealed class ClamAvUpdater : IClamAvUpdater
             throw new InvalidOperationException("A definition update is already in progress.");
         }
 
+        DirectoryInfo? temporaryConfiguration = null;
         try
         {
             var installation = await _installationProvider();
@@ -69,12 +71,25 @@ public sealed class ClamAvUpdater : IClamAvUpdater
             var arguments = new List<string> { "--stdout" };
             var configFile = configFilePath ?? (installation.ConfigDirectory != null ? Path.Combine(installation.ConfigDirectory, "freshclam.conf") : null);
 
-            if (!string.IsNullOrWhiteSpace(configFile) && File.Exists(configFile))
-            {
-                arguments.Add("--config-file");
-                arguments.Add(configFile);
-            }
+            if (configFilePath != null && !File.Exists(configFilePath))
+                throw new FileNotFoundException("The specified FreshClam configuration was not found.", configFilePath);
 
+            if (string.IsNullOrWhiteSpace(configFile) || !File.Exists(configFile))
+            {
+                // Portable engines may have no installed configuration. Use the
+                // scanner's database without modifying the engine directory.
+                var database = installation.DatabaseDirectory;
+                if (string.IsNullOrWhiteSpace(database) || !Path.IsPathFullyQualified(database) ||
+                    database.IndexOfAny(['\r', '\n', '"']) >= 0 || !Directory.Exists(database))
+                    throw new IOException($"FreshClam needs an existing absolute signature directory. Check the engine settings: {database}");
+
+                temporaryConfiguration = Directory.CreateTempSubdirectory("clamav-gui-update-");
+                configFile = Path.Combine(temporaryConfiguration.FullName, "freshclam.conf");
+                var content = $"DatabaseDirectory \"{database}\"{Environment.NewLine}DatabaseMirror database.clamav.net{Environment.NewLine}";
+                await File.WriteAllTextAsync(configFile, content, new UTF8Encoding(false), cancellationToken);
+            }
+            arguments.Add("--config-file");
+            arguments.Add(configFile);
             var request = new ProcessRequest
             {
                 FileName = installation.FreshClamPath,
@@ -93,7 +108,10 @@ public sealed class ClamAvUpdater : IClamAvUpdater
         }
         finally
         {
-            _updateLock.Release();
+            try { temporaryConfiguration?.Delete(recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { _logger.LogWarning(ex, "Could not remove temporary FreshClam configuration"); }
+            finally { _updateLock.Release(); }
         }
     }
 }

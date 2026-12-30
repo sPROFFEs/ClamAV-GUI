@@ -167,10 +167,14 @@ public sealed record ApplicationSettings
     public bool HeuristicAlerts { get; set; } = true;
     public bool ScanEncrypted { get; set; }
     public bool LeaveTemps { get; set; }
+    public bool BypassScanMemoryLimit { get; set; }
     public List<string> MonitoredPaths { get; set; } = new();
     public List<string> MonitoringFilters { get; set; } = new();
     public List<string> MonitoringExclusions { get; set; } = new();
     public string? ScheduledScanPath { get; set; }
+    public List<string> ScheduledScanPaths { get; set; } = new();
+    public ScheduledScanFrequency ScheduledScanFrequency { get; set; } = ScheduledScanFrequency.Daily;
+    public DayOfWeek ScheduledScanDay { get; set; } = DayOfWeek.Sunday;
     public string ScheduledScanTime { get; set; } = "02:00";
     public DateOnly? LastInAppScanDate { get; set; }
     public bool IsScheduledScanEnabled { get; set; }

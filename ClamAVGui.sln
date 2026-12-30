@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.14.36401.2 d17.14
@@ -22,6 +22,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClamAVGui.Core.Tests", "tests\ClamAVGui.Core.Tests\ClamAVGui.Core.Tests.csproj", "{999D72B5-DE45-4522-92CF-A616594DB00F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClamAVGui.Platform.Tests", "tests\ClamAVGui.Platform.Tests\ClamAVGui.Platform.Tests.csproj", "{513DBA9C-8120-4823-9475-EB28983743AF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClamAVGui.App.Tests", "tests\ClamAVGui.App.Tests\ClamAVGui.App.Tests.csproj", "{1F8B06D7-436E-418E-9F61-FD125FAD4751}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -61,6 +63,10 @@ Global
 		{513DBA9C-8120-4823-9475-EB28983743AF}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{513DBA9C-8120-4823-9475-EB28983743AF}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{513DBA9C-8120-4823-9475-EB28983743AF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1F8B06D7-436E-418E-9F61-FD125FAD4751}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1F8B06D7-436E-418E-9F61-FD125FAD4751}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1F8B06D7-436E-418E-9F61-FD125FAD4751}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1F8B06D7-436E-418E-9F61-FD125FAD4751}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -77,5 +83,9 @@ Global
 		{BCBAFCD9-F4E4-487C-B783-582DA68D49F2} = {E5D6AFCF-CE16-4A5B-B18C-818BC9547CA1}
 		{999D72B5-DE45-4522-92CF-A616594DB00F} = {EAF62CE0-0B6D-4059-9DE0-45644732BE43}
 		{513DBA9C-8120-4823-9475-EB28983743AF} = {EAF62CE0-0B6D-4059-9DE0-45644732BE43}
+		{1F8B06D7-436E-418E-9F61-FD125FAD4751} = {EAF62CE0-0B6D-4059-9DE0-45644732BE43}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {C206B50E-BF44-409A-9557-56B059F3FFF3}
 	EndGlobalSection
 EndGlobal

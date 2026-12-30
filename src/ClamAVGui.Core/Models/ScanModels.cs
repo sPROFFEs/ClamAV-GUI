@@ -71,7 +71,18 @@ public sealed record ScanProgress
     public int? TotalFiles { get; init; }
     public double? PercentComplete { get; init; }
     public string StatusMessage { get; init; } = string.Empty;
+    public ScanTargetProgress? Target { get; init; }
 }
+
+public static class ScanLimits
+{
+    public const int MaxOnDemandTargets = 10;
+}
+
+public enum ScanTargetState { Queued, Counting, Starting, Scanning, Completed, Failed, Cancelled }
+
+public sealed record ScanTargetProgress(
+    string Path, ScanTargetState State, int ScannedFiles, int InfectedFiles, int? TotalFiles);
 
 public sealed record ScanRequest
 {

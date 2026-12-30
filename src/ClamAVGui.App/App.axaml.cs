@@ -35,6 +35,9 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
+            CrashLog.Write("UI dispatcher", e.Exception);
+
         Services = BuildServices();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -83,12 +86,20 @@ public partial class App : Application
             {
                 if (initialized) return;
                 initialized = true;
+                var scheduledTaskLaunch = desktop.Args is { Length: > 0 } launchArgs && launchArgs[0] == "--scheduled-scan-config";
                 try
                 {
                     await mainVm.InitializeAsync();
                     lifetime.Token.ThrowIfCancellationRequested();
 
                     var args = desktop.Args ?? [];
+                    if (args.Length > 0 && args[0] == "--scheduled-scan-config")
+                    {
+                        var config = await Services.GetRequiredService<ISettingsService>().LoadSettingsAsync(lifetime.Token);
+                        if (!config.IsScheduledScanEnabled) return;
+                        var paths = ScheduledScanPlan.NormalizePaths(ScheduledScanPlan.GetPaths(config));
+                        args = ["--scheduled-scan", .. paths];
+                    }
                     if (args.Length > 0 && args.All(Path.IsPathFullyQualified))
                         args = ["--scan", .. args];
                     var scheduled = args.Length > 1 && args[0] == "--scheduled-scan";
@@ -131,12 +142,20 @@ public partial class App : Application
                     background.Add(startup);
                     if (scheduled) await startup;
                     lifetime.Token.ThrowIfCancellationRequested();
-                    await mainVm.Scan.StartTargetsAsync(args[1..], scheduled ? ScanOrigin.Scheduled : ScanOrigin.OnDemand);
+                    if (scheduled) await mainVm.Scan.StartScheduledTargetsAsync(args[1..]);
+                    else await mainVm.Scan.StartTargetsAsync(args[1..], ScanOrigin.OnDemand);
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
                 catch (Exception ex)
                 {
+                    if (scheduledTaskLaunch) CrashLog.Write("Scheduled scan startup", ex);
                     await Services.GetRequiredService<INotificationService>().ShowAsync("Startup", ex.Message, NotificationSeverity.Error);
+                }
+                finally
+                {
+                    // Let Task Scheduler finish this dedicated instance so the next
+                    // recurrence can launch a new scan.
+                    if (scheduledTaskLaunch) desktop.MainWindow.Close();
                 }
             };
         }
@@ -304,6 +323,7 @@ public partial class App : Application
             }, parser);
         });
 
+        services.AddSingleton<ISystemMemoryProvider, SystemMemoryProvider>();
         services.AddSingleton<IClamAvScanner, ClamAvScanner>();
         services.AddSingleton<IScanCoordinator, ScanCoordinator>();
 

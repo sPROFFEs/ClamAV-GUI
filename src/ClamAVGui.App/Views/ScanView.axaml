@@ -1,10 +1,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ClamAVGui.App.ViewModels"
+             xmlns:models="using:ClamAVGui.Core.Models"
              x:Class="ClamAVGui.App.Views.ScanView"
              x:DataType="vm:ScanViewModel">
-    <ScrollViewer Margin="36,28">
-        <StackPanel Spacing="24" MaxWidth="900" HorizontalAlignment="Stretch">
+    <ScrollViewer Margin="24,20" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="24" MaxWidth="1120" HorizontalAlignment="Stretch">
             <!-- Header -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Antivirus Scanner" FontSize="26" FontWeight="Bold"/>
@@ -17,18 +18,33 @@
                     <TextBlock Text="Target Selection" FontWeight="SemiBold" FontSize="16"/>
 
                     <!-- Action Bar -->
-                    <TextBox Text="{Binding SelectedTargetPath}" Watermark="File or folder path"
-                             AutomationProperties.Name="Scan target path" IsEnabled="{Binding !IsScanning}">
-                        <TextBox.KeyBindings>
-                            <KeyBinding Gesture="Enter" Command="{Binding ScanSelectedTargetCommand}"/>
-                        </TextBox.KeyBindings>
-                    </TextBox>
+                    <TextBox Text="{Binding SelectedTargetPath}" Watermark="File, folder, or network path (e.g. \server\share)"
+                             AutomationProperties.Name="Scan target path" IsEnabled="{Binding !IsScanning}"/>
                     <WrapPanel IsEnabled="{Binding !IsScanning}">
-                        <Button Classes="clamav-primary" Content="Scan path" Command="{Binding ScanSelectedTargetCommand}" Margin="0,0,8,8"/>
-                        <Button Classes="clamav-secondary" Content="Choose files…" Command="{Binding BrowseFileCommand}" Margin="0,0,8,8"/>
-                        <Button Classes="clamav-secondary" Content="Choose folder…" Command="{Binding BrowseFolderCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add path" Command="{Binding AddPathCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add files…" Command="{Binding BrowseFileCommand}" Margin="0,0,8,8"/>
+                        <Button Classes="clamav-secondary" Content="Add folder…" Command="{Binding BrowseFolderCommand}" Margin="0,0,8,8"/>
                         <Button Classes="clamav-secondary" Content="Quick scan" Command="{Binding QuickScanHomeCommand}" Margin="0,0,8,8"/>
                     </WrapPanel>
+
+                    <TextBlock Text="Scan targets" FontWeight="SemiBold"/>
+                    <TextBlock Text="Add up to 10 local or network targets. The concurrent limit depends on system memory and Settings."
+                               TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                    <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Targets}" IsEnabled="{Binding !IsScanning}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:ScanTarget">
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                                    <TextBlock Text="{Binding Path}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding Path}" FontSize="14" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="Remove" Margin="8,0,0,0"
+                                            Click="OnRemoveTargetClick" Tag="{Binding}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </ScrollViewer>
+                    <Button Classes="clamav-primary" Content="Scan all targets" Command="{Binding ScanSelectedTargetCommand}" IsEnabled="{Binding !IsScanning}"/>
 
                     <!-- Advanced Scan Settings -->
                     <StackPanel Spacing="8" Margin="0,6,0,0">
@@ -42,32 +58,124 @@
                 </StackPanel>
             </Border>
 
+            <Border Classes="clamav-card" IsVisible="{Binding HasUntrackedScans}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Untracked ClamAV scans are running" FontSize="16" FontWeight="SemiBold"
+                               Foreground="{StaticResource ClamAvWarning}" TextWrapping="Wrap"/>
+                    <TextBlock Text="These scans belong to another or previous GUI session. Their progress cannot be recovered here. Let them finish before starting another scan."
+                               FontSize="14" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding UntrackedScanIds, StringFormat='Process IDs: {0}'}"
+                               FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
+                    <Button Classes="clamav-secondary" Content="Refresh" Command="{Binding RefreshUntrackedScansCommand}"
+                            HorizontalAlignment="Left" Padding="10,5"/>
+                </StackPanel>
+            </Border>
+
             <!-- Active Scan Status / Progress Card -->
             <Border Classes="clamav-card" IsVisible="{Binding ScanVerdictText, Converter={StaticResource NullToBoolConverter}}">
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="{Binding ScanVerdictText}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"/>
-                            <TextBlock Text="{Binding CurrentScanningFile}" FontSize="12" TextTrimming="CharacterEllipsis" Opacity="0.7" FontFamily="Monospace"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding ScannedFilesCount, StringFormat='Files scanned: {0}'}" FontSize="12" Opacity="0.75"/>
-                            <Button Classes="clamav-danger" Content="Cancel" Command="{Binding CancelScanCommand}" IsVisible="{Binding IsScanning}"/>
-                        </StackPanel>
+                        <TextBlock Text="{Binding ScanVerdictText}" FontWeight="SemiBold" FontSize="16"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" Classes="clamav-danger" Content="Cancel" Command="{Binding CancelScanCommand}"
+                                IsVisible="{Binding IsScanning}"/>
                     </Grid>
-
+                    <TextBlock Text="{Binding ScannedFilesCount, StringFormat='Files scanned: {0:N0}'}"
+                               FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding CurrentScanningFile}" FontSize="14" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CurrentScanningFile}" Opacity="0.85"/>
                     <ProgressBar IsIndeterminate="{Binding IsScanning}" IsVisible="{Binding IsScanning}" Height="4" Margin="0,6,0,0"/>
                 </StackPanel>
             </Border>
-
+            <!-- Per-target progress -->
+            <Border Classes="clamav-card" Padding="0" SizeChanged="OnProgressPanelSizeChanged">
+                <StackPanel>
+                    <TextBlock Text="Progress" FontWeight="SemiBold" FontSize="17" Margin="16,12"/>
+                    <TextBlock Text="Start a scan to see target progress." Margin="16,0,16,12" FontSize="14" Opacity="0.75"
+                               IsVisible="{Binding !TargetProgress.Count}"/>
+                    <ScrollViewer Name="WideProgress" MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Border Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="12,9">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*" MinWidth="120" MaxWidth="280"/>
+                                        <ColumnDefinition Width="72"/>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="88"/>
+                                        <ColumnDefinition Width="*" MinWidth="140"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Target" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="1" Text="Done" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="2" Text="Files" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="3" Text="Infected" FontWeight="SemiBold" FontSize="14" Margin="0,0,10,0"/>
+                                    <TextBlock Grid.Column="4" Text="Status" FontWeight="SemiBold" FontSize="14"/>
+                                </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding TargetProgress}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:TargetProgressRow">
+                                        <Border Padding="12,8" BorderThickness="0,0,0,1"
+                                                BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="2*" MinWidth="120" MaxWidth="280"/>
+                                                    <ColumnDefinition Width="72"/>
+                                                    <ColumnDefinition Width="150"/>
+                                                    <ColumnDefinition Width="88"/>
+                                                    <ColumnDefinition Width="*" MinWidth="140"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Path}" FontSize="14"
+                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                           ToolTip.Tip="{Binding Path}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Done}" FontSize="14"
+                                                           Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding FileCount}" FontSize="14"
+                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                           ToolTip.Tip="{Binding FileCount}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="3" Text="{Binding Infected}" FontSize="14"
+                                                           Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="14" TextWrapping="Wrap"
+                                                           ToolTip.Tip="{Binding Status}" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <ScrollViewer Name="CompactProgress" IsVisible="False" MaxHeight="300"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding TargetProgress}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TargetProgressRow">
+                                    <Border Padding="12,10" BorderThickness="0,0,0,1"
+                                            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                                        <StackPanel Spacing="5">
+                                            <TextBlock Text="{Binding Path}" FontSize="14" FontWeight="SemiBold"
+                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding Path}"/>
+                                            <WrapPanel>
+                                                <TextBlock Text="{Binding Done, StringFormat='Done: {0}'}" FontSize="14" Margin="0,0,14,3"/>
+                                                <TextBlock Text="{Binding FileCount, StringFormat='Files: {0}'}" FontSize="14"
+                                                           TextWrapping="Wrap" Margin="0,0,14,3"/>
+                                                <TextBlock Text="{Binding Infected, StringFormat='Infected: {0}'}" FontSize="14" Margin="0,0,14,3"/>
+                                                <TextBlock Text="{Binding Status}" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,3"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
             <!-- Results Section -->
             <Border Classes="clamav-card" Padding="0" MinHeight="200">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
-                        <Grid ColumnDefinitions="*,Auto,Auto">
-                            <TextBlock Grid.Column="0" Text="Alerts and last 100 clean files" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
-                            <TextBlock Grid.Column="1" Text="Status" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
-                            <TextBlock Grid.Column="2" Text="Actions" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Scan results" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Classes="clamav-secondary" Content="Pop out" Click="OnPopOutClick" Padding="10,5" FontSize="13"/>
                         </Grid>
                     </Border>
 
@@ -78,23 +186,30 @@
                                    Opacity="0.5" FontSize="13" HorizontalAlignment="Center" />
                     </StackPanel>
 
-                    <ListBox MaxHeight="350" ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}">
+                    <ListBox ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}" Height="224"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:DisplayScanResult">
-                                <Grid ColumnDefinitions="*,Auto,Auto" Margin="8,4">
-                                    <TextBlock Grid.Column="0" Text="{Binding FilePath}" ToolTip.Tip="{Binding FilePath}" TextTrimming="CharacterEllipsis" FontFamily="Monospace" FontSize="12" VerticalAlignment="Center"/>
-                                    <Border Grid.Column="1" Background="{Binding Status, Converter={StaticResource InfectedToBrushConverter}}" CornerRadius="4" Padding="8,3" Margin="12,0">
-                                        <TextBlock Text="{Binding Status}" MaxWidth="190" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" Foreground="White" FontWeight="Bold" FontSize="11"/>
-                                    </Border>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button Classes="clamav-danger" Content="Quarantine"
-                                                Click="OnQuarantineClick"
-                                                Tag="{Binding}"
-                                                IsVisible="{Binding IsInfected}" Padding="8,4" FontSize="11"/>
+                                <Grid ColumnDefinitions="*,Auto" Margin="8,5">
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FilePath}" FontSize="14" TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FilePath}"/>
+                                        <Border Background="{Binding Status, Converter={StaticResource InfectedToBrushConverter}}"
+                                                CornerRadius="4" Padding="7,2" HorizontalAlignment="Left" MaxWidth="240">
+                                            <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}"
+                                                       Foreground="White" FontWeight="SemiBold" FontSize="13"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <Button Classes="clamav-danger" Content="Quarantine" Click="OnQuarantineClick"
+                                                Tag="{Binding}" IsVisible="{Binding IsInfected}" Padding="8,4" FontSize="13"/>
                                         <Button Classes="clamav-secondary" Content="Open folder" IsVisible="{Binding !Quarantined}"
-                                                Click="OnOpenFolderClick"
-                                                Tag="{Binding}"
-                                                Padding="8,4" FontSize="11"/>
+                                                Click="OnOpenFolderClick" Tag="{Binding}" Padding="8,4" FontSize="13"/>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
@@ -107,20 +222,20 @@
             <Border Classes="clamav-card" IsVisible="{Binding CurrentSummary, Converter={StaticResource NullToBoolConverter}}">
                 <Grid ColumnDefinitions="*,*,*,*">
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="Scanned files" FontSize="11" Opacity="0.7"/>
+                        <TextBlock Text="Scanned files" FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
                         <TextBlock Text="{Binding CurrentSummary.ScannedFiles}" FontWeight="Bold" FontSize="18"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="2">
-                        <TextBlock Text="Infected files" FontSize="11" Opacity="0.7"/>
+                        <TextBlock Text="Infected files" FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
                         <TextBlock Text="{Binding CurrentSummary.InfectedFiles}" FontWeight="Bold" FontSize="18" Foreground="#EF4444"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="2">
-                        <TextBlock Text="Duration" FontSize="11" Opacity="0.7"/>
+                        <TextBlock Text="Duration" FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
                         <TextBlock Text="{Binding CurrentSummary.TimeTaken}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"/>
                     </StackPanel>
                     <StackPanel Grid.Column="3" Spacing="2">
-                        <TextBlock Text="Engine version" FontSize="11" Opacity="0.7"/>
-                        <TextBlock Text="{Binding CurrentSummary.EngineVersion}" FontWeight="Bold" FontSize="18"/>
+                        <TextBlock Text="Engine version" FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
+                        <TextBlock Text="{Binding CurrentSummary.EngineVersion}" TextWrapping="Wrap" FontWeight="Bold" FontSize="18"/>
                     </StackPanel>
                 </Grid>
             </Border>

@@ -109,6 +109,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public async Task InitializeAsync()
     {
+        await Scan.LoadTargetsAsync();
+        await Dashboard.RefreshAsync();
         await Settings.LoadSettingsAsync();
         Scan.ApplyDefaults(Settings);
         await Task.WhenAll(Dashboard.RefreshAsync(), Monitoring.LoadSettingsAsync());

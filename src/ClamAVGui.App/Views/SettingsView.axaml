@@ -156,6 +156,11 @@
             <Border Classes="clamav-card">
                 <StackPanel Spacing="14">
                     <TextBlock Text="Threat Scanning Preferences" FontWeight="SemiBold" FontSize="16"/>
+                    <CheckBox Content="Bypass memory limit for concurrent scans" IsChecked="{Binding BypassScanMemoryLimit}"/>
+                    <TextBlock Text="Normally, systems with at least 32 GB can scan 10 targets at once. Other systems scan up to 4. Bypassing allows up to 10 targets regardless of memory."
+                               FontSize="13" Opacity="0.8" TextWrapping="Wrap"/>
+                    <TextBlock Text="Running ten scanners can use substantial memory." FontSize="13" Opacity="0.8" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding ScanConcurrencyDescription}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <CheckBox Content="Enable heuristic detection alerts (--heuristic-alerts=yes)" IsChecked="{Binding HeuristicAlerts}"/>
                     <CheckBox Content="Alert on encrypted archives (--alert-encrypted=yes)" IsChecked="{Binding ScanEncrypted}"/>
                     <CheckBox Content="Move infected items directly to quarantine vault" IsChecked="{Binding MoveToQuarantine}"/>

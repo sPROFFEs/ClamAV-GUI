@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ClamAVGui.App.ViewModels"
+        x:Class="ClamAVGui.App.Views.ScanResultsWindow"
+        x:DataType="vm:ScanViewModel"
+        Title="Scan results" Width="960" Height="620" MinWidth="520" MinHeight="320"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*" Margin="20">
+        <Border Classes="clamav-card" Padding="14" Margin="0,0,0,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3">
+                    <TextBlock Text="Scan results" FontSize="20" FontWeight="Bold"/>
+                    <TextBlock Text="All alerts and the latest 1,000 clean files" FontSize="12" Opacity="0.7"/>
+                </StackPanel>
+                <CheckBox Grid.Column="1" Name="AutoScroll" Content="Auto-scroll" IsChecked="True" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+        <Border Grid.Row="1" Classes="clamav-card" Padding="0">
+            <ListBox Name="ResultsList" ItemsSource="{Binding DetailedResults}" Background="Transparent"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    </Style>
+                </ListBox.Styles>
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DisplayScanResult">
+                        <Grid ColumnDefinitions="*,Auto" Margin="8,6">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding FilePath}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontSize="14" ToolTip.Tip="{Binding FilePath}"/>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontSize="13" Opacity="0.85" ToolTip.Tip="{Binding Status}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="5" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <Button Classes="clamav-danger" Content="Quarantine" IsVisible="{Binding IsInfected}"
+                                        Click="OnQuarantineClick" Tag="{Binding}" Padding="10,5" FontSize="13"/>
+                                <Button Classes="clamav-secondary" Content="Open folder" IsVisible="{Binding !Quarantined}"
+                                        Click="OnOpenFolderClick" Tag="{Binding}" Padding="10,5" FontSize="13"/>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </Grid>
+</Window>

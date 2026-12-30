@@ -9,6 +9,7 @@ namespace ClamAVGui.Core.Services;
 public sealed class ManagedDaemonProcess : IManagedDaemonProcess
 {
     private readonly Process _process;
+    private readonly OwnedProcessLifetime _lifetime;
     private readonly ILogger _logger;
     private readonly object _gate = new();
     private bool _exited;
@@ -20,6 +21,8 @@ public sealed class ManagedDaemonProcess : IManagedDaemonProcess
     public ManagedDaemonProcess(Process process, ILogger? logger = null)
     {
         _process = process;
+        try { _lifetime = OwnedProcessLifetime.Attach(process); }
+        catch { process.Dispose(); throw; }
         _logger = logger ?? NullLogger.Instance;
         ProcessId = process.Id;
         Completion = ObserveAsync();
@@ -46,6 +49,7 @@ public sealed class ManagedDaemonProcess : IManagedDaemonProcess
             {
                 _exited = true;
                 _process.Dispose();
+                _lifetime.Dispose();
             }
         }
     }
