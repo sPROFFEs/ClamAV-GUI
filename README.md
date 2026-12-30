@@ -20,6 +20,8 @@
 
 ### Crash recovery on Windows
 
+The folder picker crash and its fix are documented in the [bug report](docs/BUG_FOLDER_PICKER_CRASH.md).
+
 GUI-owned ClamAV processes are stopped when the GUI exits, including after a crash. Scans started by an older version or another application may remain running. The Scan page lists untracked scan process IDs when detected. Let those scans finish before starting another scan. Their previous progress cannot be recovered.
 
 Crash details are written to Data/Logs/crash.log in portable mode or %LOCALAPPDATA%\ClamAVGui\Logs\crash.log in the standard Windows build. Some native crashes may only appear in Windows Event Viewer.
