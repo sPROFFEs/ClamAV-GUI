@@ -167,6 +167,7 @@ public sealed record ApplicationSettings
     public bool HeuristicAlerts { get; set; } = true;
     public bool ScanEncrypted { get; set; }
     public bool LeaveTemps { get; set; }
+    public bool BypassScanMemoryLimit { get; set; }
     public List<string> MonitoredPaths { get; set; } = new();
     public List<string> MonitoringFilters { get; set; } = new();
     public List<string> MonitoringExclusions { get; set; } = new();

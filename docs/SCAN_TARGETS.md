@@ -8,7 +8,7 @@ The scan results panel scrolls within a compact area. Select **Pop out** for a l
 
 Local paths, mapped drives and Windows UNC paths such as `\\server\share` are supported. Connect to the share first. The account running the GUI and scanner needs read access. If using a daemon backend, the daemon must be able to access the supplied paths on its own host. Use the local clamscan backend when a remote daemon cannot see the same paths.
 
-Up to four targets run concurrently. Scans can be cancelled. Results and errors are combined, and the scan report records the targets. Overlapping folders can cause repeated scanning. Automatic quarantine is skipped for cancelled batches.
+By default, systems with at least 32 GiB of physical memory can run up to 10 targets concurrently. Systems below that threshold, or where memory cannot be detected, run up to 4. In **Settings → Threat Scanning Preferences**, enable **Bypass memory limit for concurrent scans** and save to allow up to 10 regardless of memory. The setting applies to the next scan. Ten scanner processes can use substantial memory, particularly when each loads its own signatures. Scans can be cancelled. Results and errors are combined, and the scan report records the targets. Overlapping folders can cause repeated scanning. Automatic quarantine is skipped for cancelled batches.
 
 The list is saved in `scan-targets.json` in the app's user data directory. It is restored on startup without checking network availability. Removing an entry updates the saved list. The list contains paths and may be sensitive.
 

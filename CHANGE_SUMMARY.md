@@ -5,7 +5,7 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 ## Changes
 
 - Added a target list to the Avalonia Scan page. Users can add files, folders, mapped drives and UNC paths, remove entries, and start the whole list.
-- Added a bounded parallel runner for up to four targets. It aggregates progress, statistics, detections and errors and handles cancellation. Automatic quarantine is skipped for a cancelled batch.
+- Added a bounded parallel runner for multiple targets. It aggregates progress, statistics, detections and errors and handles cancellation. Automatic quarantine is skipped for a cancelled batch.
 - Added automatic persistence of the on-demand target list in `scan-targets.json`. Saved network paths are retained while disconnected.
 - Constrained scan paths and status text to the available width with ellipses and hover tooltips.
 - Added optional Windows portable storage through `CLAMAV_GUI_PORTABLE_ROOT` and a launcher and publishing instructions.
@@ -24,6 +24,12 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Attached GUI-owned Windows scan, update and managed daemon processes to jobs that close when the GUI exits.
 - Added a warning with process IDs for scans outside the current GUI session. Their old progress cannot be recovered.
 - Added a Windows job lifetime test and verified cleanup by terminating an isolated test host.
+
+## Memory-based scan concurrency
+
+- Detects physical memory and permits up to ten concurrent targets at 32 GiB or higher. Defaults to four below the threshold or when detection fails.
+- Added a persistent bypass in Threat Scanning Preferences and a display of detected memory and the effective limit.
+- Added boundary and concurrent-run tests, including the bypass.
 
 ## Main files
 

@@ -307,6 +307,7 @@ public partial class App : Application
             }, parser);
         });
 
+        services.AddSingleton<ISystemMemoryProvider, SystemMemoryProvider>();
         services.AddSingleton<IClamAvScanner, ClamAvScanner>();
         services.AddSingleton<IScanCoordinator, ScanCoordinator>();
 

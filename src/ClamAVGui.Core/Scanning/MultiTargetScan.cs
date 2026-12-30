@@ -6,7 +6,6 @@ namespace ClamAVGui.Core.Scanning;
 
 internal static class MultiTargetScan
 {
-    private const int MaxParallelTargets = 4;
 
     private sealed class InlineProgress(Action<ScanProgress> report) : IProgress<ScanProgress>
     {
@@ -15,9 +14,10 @@ internal static class MultiTargetScan
 
     public static async Task<ScanExecutionResult> RunAsync(
         IScanBackend backend, ScanRequest request, IProgress<ScanProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int maxParallelTargets)
     {
-        using var gate = new SemaphoreSlim(MaxParallelTargets);
+        var limit = Math.Clamp(maxParallelTargets, 1, ScanLimits.MaxOnDemandTargets);
+        using var gate = new SemaphoreSlim(limit, limit);
         var clock = Stopwatch.StartNew();
         var counts = new int[request.Targets.Count];
         var infected = new int[request.Targets.Count];

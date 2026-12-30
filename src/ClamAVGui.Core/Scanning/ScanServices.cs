@@ -1,6 +1,7 @@
 using ClamAVGui.Core.Exceptions;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
+using ClamAVGui.Core.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -89,15 +90,21 @@ public sealed class ScanCoordinator : IScanCoordinator
 public sealed class ClamAvScanner : IClamAvScanner
 {
     private readonly IEnumerable<IScanBackend> _backends;
+    private readonly ISettingsService? _settingsService;
+    private readonly ISystemMemoryProvider _memoryProvider;
     private readonly IQuarantineService? _quarantineService;
     private readonly ILogger<ClamAvScanner> _logger;
 
     public ClamAvScanner(
         IEnumerable<IScanBackend> backends,
         IQuarantineService? quarantineService = null,
-        ILogger<ClamAvScanner>? logger = null)
+        ILogger<ClamAvScanner>? logger = null,
+        ISettingsService? settingsService = null,
+        ISystemMemoryProvider? memoryProvider = null)
     {
         _backends = backends;
+        _settingsService = settingsService;
+        _memoryProvider = memoryProvider ?? new SystemMemoryProvider();
         _quarantineService = quarantineService;
         _logger = logger ?? NullLogger<ClamAvScanner>.Instance;
     }
@@ -149,9 +156,20 @@ public sealed class ClamAvScanner : IClamAvScanner
         _logger.LogInformation("Starting scan with backend {BackendKind}", selectedBackend.Kind);
         var useVault = request.MoveToQuarantine && _quarantineService != null;
         var backendRequest = useVault ? request with { MoveToQuarantine = false } : request;
-        var result = request.Targets.Count > 1 || (request.Origin != ScanOrigin.Monitoring && progress != null)
-            ? await MultiTargetScan.RunAsync(selectedBackend, backendRequest, progress, cancellationToken)
-            : await selectedBackend.ScanAsync(backendRequest, progress, cancellationToken);
+        ScanExecutionResult result;
+        if (request.Targets.Count > 1 || (request.Origin != ScanOrigin.Monitoring && progress != null))
+        {
+            var settings = _settingsService == null ? null : await _settingsService.LoadSettingsAsync(cancellationToken);
+            var limit = ScanConcurrencyPolicy.GetMaxParallelTargets(
+                _memoryProvider.GetTotalPhysicalBytes(), settings?.BypassScanMemoryLimit == true);
+            _logger.LogInformation("Running scan with up to {MaxParallelTargets} concurrent targets", limit);
+            result = await MultiTargetScan.RunAsync(selectedBackend, backendRequest, progress, cancellationToken, limit);
+        }
+        else
+        {
+            result = await selectedBackend.ScanAsync(backendRequest, progress, cancellationToken);
+        }
+
 
         // All automatic moves go through the vault so files can be found, restored and expired.
         if (useVault && result.Verdict != ScanVerdict.Cancelled && result.Detections.Count > 0)

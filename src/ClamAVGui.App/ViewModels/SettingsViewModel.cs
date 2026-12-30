@@ -2,6 +2,7 @@ using ClamAVGui.App.Services;
 using ClamAVGui.Core.Configuration;
 using ClamAVGui.Core.Interfaces;
 using ClamAVGui.Core.Models;
+using ClamAVGui.Core.Scanning;
 using ClamAVGui.Core.Services;
 using ClamAVGui.Platform.Interfaces;
 using ClamAVGui.Platform.Services;
@@ -15,6 +16,7 @@ public sealed record RetentionPeriod(int Days, string Label);
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly ISettingsService _settingsService;
+    private readonly ulong? _totalPhysicalMemory;
     private ApplicationSettings? _loadedSettings;
     private readonly IClamAvBinaryLocator _binaryLocator;
     private readonly IStartupService _startupService;
@@ -89,6 +91,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _leaveTemps;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScanConcurrencyDescription))]
+    private bool _bypassScanMemoryLimit;
+
+    public string ScanConcurrencyDescription
+    {
+        get
+        {
+            var memory = _totalPhysicalMemory is { } bytes
+                ? $"{bytes / (1024d * 1024 * 1024):F1} GB detected"
+                : "System memory could not be detected";
+            var limit = ScanConcurrencyPolicy.GetMaxParallelTargets(_totalPhysicalMemory, BypassScanMemoryLimit);
+            return $"{memory}. Up to {limit} targets can run at once.";
+        }
+    }
 
     [ObservableProperty]
     private string _statusMessage = string.Empty;
@@ -204,9 +221,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
         IProcessRunner processRunner,
         IClamAvDaemon daemon,
         IWindowsEventLogSetup? eventLogSetup = null,
-        ISignatureUpdateScheduler? updateScheduler = null)
+        ISignatureUpdateScheduler? updateScheduler = null,
+        ISystemMemoryProvider? memoryProvider = null)
     {
         _settingsService = settingsService;
+        _totalPhysicalMemory = (memoryProvider ?? new SystemMemoryProvider()).GetTotalPhysicalBytes();
         _binaryLocator = binaryLocator;
         _startupService = startupService;
         _fileDialogService = fileDialogService;
@@ -249,6 +268,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         HeuristicAlerts = s.HeuristicAlerts;
         ScanEncrypted = s.ScanEncrypted;
         LeaveTemps = s.LeaveTemps;
+        BypassScanMemoryLimit = s.BypassScanMemoryLimit;
 
         StartOnLogin = await _startupService.IsStartOnLoginEnabledAsync();
     }
@@ -607,6 +627,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         s.HeuristicAlerts = HeuristicAlerts;
         s.ScanEncrypted = ScanEncrypted;
         s.LeaveTemps = LeaveTemps;
+        s.BypassScanMemoryLimit = BypassScanMemoryLimit;
 
         await _settingsService.SaveSettingsAsync(s);
         var requestedStartup = StartOnLogin;

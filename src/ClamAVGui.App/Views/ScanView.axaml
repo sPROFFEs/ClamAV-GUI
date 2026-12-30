@@ -28,7 +28,7 @@
                     </WrapPanel>
 
                     <TextBlock Text="Scan targets" FontWeight="SemiBold"/>
-                    <TextBlock Text="Add up to 10 local or network targets. Up to four run at once."
+                    <TextBlock Text="Add up to 10 local or network targets. The concurrent limit depends on system memory and Settings."
                                TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
                     <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding Targets}" IsEnabled="{Binding !IsScanning}">

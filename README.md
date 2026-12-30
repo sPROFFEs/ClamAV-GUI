@@ -68,7 +68,7 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 ## Features
 
-- **Manual Scanning**: Scan files and recursive directories with live progress tracking, threat highlighting, and 1-click quarantine. Add multiple targets to run up to four scans concurrently.
+- **Manual Scanning**: Scan files and recursive directories with live progress tracking, threat highlighting, and 1-click quarantine. Add multiple targets to run scans concurrently with a memory-based limit.
 - **Quick Scan Preset**: Scan your User / Downloads directory with one click.
 - **Virus Definitions Updater**: Integrated `freshclam` updates with live logs, status metrics, and cancellation support.
 - **Quarantine Vault**: Isolated threat storage with SHA-256 integrity checks, file size reporting, and safe restore/delete actions.
@@ -82,7 +82,7 @@ irm https://raw.githubusercontent.com/sPROFFEs/ClamAV-GUI/main/install.ps1 | iex
 
 The scan list accepts up to 10 targets. The **Progress** table shows per-target status, estimated completion, file counts and detections. Use **Pop out** on the compact results panel for full paths and optional auto-scroll. Directory counting adds a traversal before scanning, including for network folders. See [the scan guide](docs/SCAN_TARGETS.md).
 
-Open **Scan** to add files, folders, mapped drives or UNC paths such as `\\server\share`. Select **Scan all targets** to scan the list, with up to four targets running concurrently. Use **Remove** to remove an entry. The list is saved automatically and restored at startup, including disconnected shares. Network access requires permissions for the scanner's account. A daemon must also be able to access the paths on its host. Long paths are shortened in the scan view and show in full on hover.
+Open **Scan** to add files, folders, mapped drives or UNC paths such as `\\server\share`. Select **Scan all targets** to scan the list, with up to four targets running concurrently below 32 GB of system memory, or up to ten with 32 GB or more. Enable **Settings → Threat Scanning Preferences → Bypass memory limit for concurrent scans** to allow ten on any system. Ten scanner processes can use substantial memory. Use **Remove** to remove an entry. The list is saved automatically and restored at startup, including disconnected shares. Network access requires permissions for the scanner's account. A daemon must also be able to access the paths on its host. Long paths are shortened in the scan view and show in full on hover.
 
 Use **Settings → Threat Scanning Preferences** to set defaults. The scanner shows the options for the current session. Clearing a checkbox there overrides its saved default. Heuristic alerts are enabled for new configurations. Existing saved values are respected, including an explicit `false`.
 
