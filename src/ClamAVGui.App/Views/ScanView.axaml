@@ -28,8 +28,9 @@
                     </WrapPanel>
 
                     <TextBlock Text="Scan targets" FontWeight="SemiBold"/>
-                    <TextBlock Text="Add local folders, mapped drives, or UNC paths such as \\server\share. Up to four targets run at once."
+                    <TextBlock Text="Add up to 10 local or network targets. Up to four run at once."
                                TextWrapping="Wrap" FontSize="12" Opacity="0.75"/>
+                    <ScrollViewer MaxHeight="176" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding Targets}" IsEnabled="{Binding !IsScanning}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:ScanTarget">
@@ -42,6 +43,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </ScrollViewer>
                     <Button Classes="clamav-primary" Content="Scan all targets" Command="{Binding ScanSelectedTargetCommand}" IsEnabled="{Binding !IsScanning}"/>
 
                     <!-- Advanced Scan Settings -->
@@ -76,14 +78,50 @@
                 </StackPanel>
             </Border>
 
+            <!-- Per-target progress -->
+            <Border Classes="clamav-card" Padding="0">
+                <StackPanel>
+                    <TextBlock Text="Progress" FontWeight="SemiBold" FontSize="16" Margin="16,12"/>
+                    <Border Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="12,8">
+                        <Grid ColumnDefinitions="*,60,90,68,120">
+                            <TextBlock Grid.Column="0" Text="Target" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="1" Text="Done" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="2" Text="Files" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="3" Text="Infected" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="4" Text="Status" FontWeight="SemiBold"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Start a scan to see target progress." Margin="16,12" Opacity="0.7"
+                               IsVisible="{Binding !TargetProgress.Count}"/>
+                    <ScrollViewer MaxHeight="264" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding TargetProgress}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TargetProgressRow">
+                                    <Grid ColumnDefinitions="*,60,90,68,120" Margin="12,6">
+                                        <TextBlock Grid.Column="0" Text="{Binding Path}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Path}" FontFamily="Monospace" Margin="0,0,8,0"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Done}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding FileCount}"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Infected}"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Status}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding Status}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
             <!-- Results Section -->
             <Border Classes="clamav-card" Padding="0" MinHeight="200">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}" Padding="16,10" CornerRadius="8,8,0,0">
-                        <Grid ColumnDefinitions="*,Auto,Auto">
-                            <TextBlock Grid.Column="0" Text="Alerts and last 100 clean files" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                            <TextBlock Grid.Column="0" Text="Scan results" FontWeight="SemiBold" FontSize="12" Opacity="0.8"/>
                             <TextBlock Grid.Column="1" Text="Status" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
                             <TextBlock Grid.Column="2" Text="Actions" FontWeight="SemiBold" FontSize="12" Opacity="0.8" Margin="14,0"/>
+                            <Button Grid.Column="3" Classes="clamav-secondary" Content="Pop out" Click="OnPopOutClick" Padding="8,4"/>
                         </Grid>
                     </Border>
 
@@ -94,7 +132,7 @@
                                    Opacity="0.5" FontSize="13" HorizontalAlignment="Center" />
                     </StackPanel>
 
-                    <ListBox ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}"
+                    <ListBox ItemsSource="{Binding Results}" Background="Transparent" IsVisible="{Binding Results.Count}" Height="176"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">

@@ -8,6 +8,88 @@ namespace ClamAVGui.Core.Tests;
 
 public class MultiTargetScanTests
 {
+    private sealed class ProgressCapture : IProgress<ScanProgress>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<ScanProgress> Updates { get; } = new();
+        public void Report(ScanProgress value) => Updates.Enqueue(value);
+    }
+
+    [Fact]
+    public async Task CountsDirectoryFilesBeforeScanning()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "one.txt"), "one");
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "two.txt"), "two");
+            var backend = new Mock<IScanBackend>();
+            backend.SetupGet(b => b.Kind).Returns(ScanBackendKind.ClamScan);
+            backend.Setup(b => b.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            backend.Setup(b => b.ScanAsync(It.IsAny<ScanRequest>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ScanExecutionResult
+                {
+                    Verdict = ScanVerdict.Clean, ExitCode = 0, Backend = ScanBackendKind.ClamScan,
+                    Statistics = new ScanStatistics { ScannedFiles = "2" }
+                });
+            var capture = new ProgressCapture();
+            await new ClamAvScanner([backend.Object]).ScanAsync(new ScanRequest
+            {
+                Targets = [new ScanTarget { Path = directory.FullName, Type = ScanTargetType.Directory }]
+            }, capture);
+            var updates = capture.Updates.Select(p => p.Target!).ToArray();
+            Assert.Contains(updates, p => p.State == ScanTargetState.Counting);
+            Assert.Contains(updates, p => p.State == ScanTargetState.Starting && p.TotalFiles == 2);
+            Assert.Equal(ScanTargetState.Completed, updates.Last().State);
+            Assert.Equal(2, updates.Last().ScannedFiles);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task ReportsPerTargetStatesAndCounts()
+    {
+        var backend = new Mock<IScanBackend>();
+        backend.SetupGet(b => b.Kind).Returns(ScanBackendKind.ClamScan);
+        backend.Setup(b => b.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        backend.Setup(b => b.ScanAsync(It.IsAny<ScanRequest>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns((ScanRequest request, IProgress<ScanProgress>? progress, CancellationToken _) =>
+            {
+                progress?.Report(new ScanProgress { CurrentFile = "file", ScannedFiles = 1, StatusMessage = "Fixture FOUND" });
+                return Task.FromResult(new ScanExecutionResult
+                {
+                    Verdict = ScanVerdict.Infected, ExitCode = 1, Backend = ScanBackendKind.ClamScan,
+                    Statistics = new ScanStatistics { ScannedFiles = "1" },
+                    Detections = [new ThreatDetection { FilePath = "file", ThreatName = "Fixture" }]
+                });
+            });
+        var capture = new ProgressCapture();
+        await new ClamAvScanner([backend.Object]).ScanAsync(new ScanRequest
+        {
+            Targets = [new ScanTarget { Path = "one", Type = ScanTargetType.File },
+                new ScanTarget { Path = "two", Type = ScanTargetType.File }]
+        }, capture);
+
+        foreach (var path in new[] { "one", "two" })
+        {
+            var updates = capture.Updates.Where(p => p.Target?.Path == path).Select(p => p.Target!).ToArray();
+            Assert.Equal(ScanTargetState.Queued, updates.First().State);
+            Assert.Contains(updates, p => p.State == ScanTargetState.Starting);
+            Assert.Contains(updates, p => p.State == ScanTargetState.Scanning && p.InfectedFiles == 1);
+            Assert.Equal(ScanTargetState.Completed, updates.Last().State);
+            Assert.Equal(1, updates.Last().ScannedFiles);
+            Assert.Equal(1, updates.Last().InfectedFiles);
+        }
+    }
+
+    [Fact]
+    public async Task RejectsMoreThanTenUserTargets()
+    {
+        var scanner = new ClamAvScanner([]);
+        var targets = Enumerable.Range(0, ScanLimits.MaxOnDemandTargets + 1)
+            .Select(i => new ScanTarget { Path = $"target-{i}", Type = ScanTargetType.File }).ToArray();
+        await Assert.ThrowsAsync<ArgumentException>(() => scanner.ScanAsync(new ScanRequest { Targets = targets }));
+    }
+
     [Fact]
     public async Task TargetsRunConcurrentlyAndFailuresAreReported()
     {

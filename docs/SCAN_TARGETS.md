@@ -2,6 +2,10 @@
 
 Open **Scan**. Enter a file or folder path and select **Add path**, or use **Add files** and **Add folder**. Select **Scan all targets** to run the list. Remove an entry with **Remove**. **Quick scan** still runs the user's Downloads folder (or home if Downloads is unavailable).
 
+The list accepts up to 10 targets. The **Progress** table shows each target's state, estimated completion, file count and detections. Directory files are counted before scanning, excluding reparse points. Counts can change as files change, and inaccessible directories may have an unknown total. Counting network folders adds a directory traversal.
+
+The scan results panel scrolls within a compact area. Select **Pop out** for a larger view with full paths and an auto-scroll toggle. The expanded view retains all alerts and the latest 1,000 clean file entries.
+
 Local paths, mapped drives and Windows UNC paths such as `\\server\share` are supported. Connect to the share first. The account running the GUI and scanner needs read access. If using a daemon backend, the daemon must be able to access the supplied paths on its own host. Use the local clamscan backend when a remote daemon cannot see the same paths.
 
 Up to four targets run concurrently. Scans can be cancelled. Results and errors are combined, and the scan report records the targets. Overlapping folders can cause repeated scanning. Automatic quarantine is skipped for cancelled batches.

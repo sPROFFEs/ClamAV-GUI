@@ -18,6 +18,23 @@ public sealed record DisplayScanResult
     public string ThreatName { get; init; } = string.Empty;
 }
 
+public sealed record TargetProgressRow(string Path, ScanTargetState State, int Files, int Infected, int? Total)
+{
+    public string Done => State switch
+    {
+        ScanTargetState.Queued => "0%",
+        ScanTargetState.Counting => "—",
+        ScanTargetState.Completed => "100%",
+        ScanTargetState.Failed or ScanTargetState.Cancelled => "—",
+        _ when Total is > 0 => $"{Math.Min(99, Files * 100L / Total.Value)}%",
+        _ => "—"
+    };
+    public string FileCount => State == ScanTargetState.Counting ? $"{Files} / counting…" : $"{Files} / {(Total?.ToString() ?? "—")}";
+    public string Status => State == ScanTargetState.Completed && Infected > 0
+        ? "Completed · threats found" : State == ScanTargetState.Starting ? "Starting scanner…"
+        : State == ScanTargetState.Counting ? "Counting files…" : State.ToString();
+}
+
 public sealed partial class ScanViewModel : ViewModelBase
 {
     private readonly IScanCoordinator _scanCoordinator;
@@ -59,7 +76,12 @@ public sealed partial class ScanViewModel : ViewModelBase
     [ObservableProperty]
     private List<DisplayScanResult> _results = [];
 
+    [ObservableProperty]
+    private List<DisplayScanResult> _detailedResults = [];
+
     public ObservableCollection<ScanTarget> Targets { get; } = new();
+    public ObservableCollection<TargetProgressRow> TargetProgress { get; } = new();
+    public int MaxTargets => ScanLimits.MaxOnDemandTargets;
 
     public void ApplyDefaults(SettingsViewModel settings)
     {
@@ -96,7 +118,7 @@ public sealed partial class ScanViewModel : ViewModelBase
                 if (target == null || string.IsNullOrWhiteSpace(target.Path) ||
                     !Path.IsPathFullyQualified(target.Path) || !Enum.IsDefined(target.Type)) continue;
                 // Keep disconnected network targets so they can be used when the share returns.
-                AddTarget(target.Path, target.Type);
+                if (!AddTarget(target.Path, target.Type)) break;
             }
         }
         catch (Exception ex)
@@ -117,19 +139,25 @@ public sealed partial class ScanViewModel : ViewModelBase
         }
     }
 
-    private void AddTarget(string path, ScanTargetType type)
+    private bool AddTarget(string path, ScanTargetType type)
     {
         var fullPath = Path.GetFullPath(path);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!Targets.Any(t => string.Equals(t.Path, fullPath, comparison)))
-            Targets.Add(new ScanTarget { Path = fullPath, Type = type });
+        if (Targets.Any(t => string.Equals(t.Path, fullPath, comparison))) return true;
+        if (Targets.Count >= MaxTargets)
+        {
+            ScanVerdictText = $"A scan can contain at most {MaxTargets} targets. Remove one to add another.";
+            return false;
+        }
+        Targets.Add(new ScanTarget { Path = fullPath, Type = type });
+        return true;
     }
 
     [RelayCommand]
     public async Task BrowseFileAsync()
     {
         var files = await _fileDialogService.SelectFilesAsync("Add files to scan");
-        foreach (var file in files) AddTarget(file, ScanTargetType.File);
+        foreach (var file in files) if (!AddTarget(file, ScanTargetType.File)) break;
         if (files.Count > 0) await SaveTargetsAsync();
     }
 
@@ -157,14 +185,16 @@ public sealed partial class ScanViewModel : ViewModelBase
             var isShareRoot = OperatingSystem.IsWindows() && fullPath.StartsWith(@"\\") &&
                 !fullPath.StartsWith(@"\\?\") &&
                 fullPath.TrimEnd('\\', '/').Equals(Path.GetPathRoot(fullPath)?.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool added;
             if (isShareRoot)
-                AddTarget(fullPath, ScanTargetType.Directory);
+                added = AddTarget(fullPath, ScanTargetType.Directory);
             else
             {
                 var attributes = await Task.Run(() => File.GetAttributes(fullPath));
-                AddTarget(fullPath, attributes.HasFlag(FileAttributes.Directory)
+                added = AddTarget(fullPath, attributes.HasFlag(FileAttributes.Directory)
                     ? ScanTargetType.Directory : ScanTargetType.File);
             }
+            if (!added) return;
             SelectedTargetPath = string.Empty;
             ScanVerdictText = string.Empty;
             await SaveTargetsAsync();
@@ -233,8 +263,10 @@ public sealed partial class ScanViewModel : ViewModelBase
         try
         {
             await _quarantineService.QuarantineFileAsync(item.FilePath, item.ThreatName);
-            Results = Results.Select(row => row.FilePath == item.FilePath
-                ? row with { IsInfected = false, Quarantined = true, Status = $"Quarantined · {row.ThreatName}" } : row).ToList();
+            DisplayScanResult MarkQuarantined(DisplayScanResult row) => row.FilePath == item.FilePath
+                ? row with { IsInfected = false, Quarantined = true, Status = $"Quarantined · {row.ThreatName}" } : row;
+            Results = Results.Select(MarkQuarantined).ToList();
+            DetailedResults = DetailedResults.Select(MarkQuarantined).ToList();
             await _notificationService.ShowAsync("Quarantined", $"Moved {Path.GetFileName(item.FilePath)} to quarantine.");
         }
         catch (Exception ex)
@@ -252,6 +284,11 @@ public sealed partial class ScanViewModel : ViewModelBase
     public Task StartTargetsAsync(IReadOnlyList<string> paths, ScanOrigin origin = ScanOrigin.OnDemand)
     {
         if (paths.Count == 0) return Task.CompletedTask;
+        if (origin != ScanOrigin.Monitoring && paths.Count > MaxTargets)
+        {
+            ScanVerdictText = $"A scan can contain at most {MaxTargets} targets.";
+            return Task.CompletedTask;
+        }
         return BeginScanAsync(token => Task.Run<IReadOnlyList<ScanTarget>>(() => paths
             .Select(Path.GetFullPath)
             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
@@ -285,6 +322,8 @@ public sealed partial class ScanViewModel : ViewModelBase
     {
         var scanCts = _scanCts!;
         Results = [];
+        DetailedResults = [];
+        TargetProgress.Clear();
         CurrentSummary = null;
         ScanVerdictText = "Scanning in progress...";
         ScannedFilesCount = 0;
@@ -297,6 +336,8 @@ public sealed partial class ScanViewModel : ViewModelBase
         {
             var targets = await resolveTargets(scanCts.Token);
             scanCts.Token.ThrowIfCancellationRequested();
+            foreach (var target in targets)
+                TargetProgress.Add(new(target.Path, ScanTargetState.Queued, 0, 0, target.Type == ScanTargetType.File ? 1 : null));
             var settings = await _settingsService.LoadSettingsAsync(scanCts.Token);
             var request = new ScanRequest
             {
@@ -349,9 +390,30 @@ public sealed partial class ScanViewModel : ViewModelBase
         finally
         {
             timer.Stop();
+            for (var i = 0; i < TargetProgress.Count; i++)
+                if (TargetProgress[i].State is ScanTargetState.Queued or ScanTargetState.Counting or ScanTargetState.Starting or ScanTargetState.Scanning)
+                    TargetProgress[i] = TargetProgress[i] with
+                    {
+                        State = scanCts.IsCancellationRequested ? ScanTargetState.Cancelled : ScanTargetState.Failed
+                    };
             scanCts.Dispose();
             if (ReferenceEquals(_scanCts, scanCts)) _scanCts = null;
             IsScanning = false;
+        }
+    }
+
+    private void UpdateTargetProgress(IEnumerable<ScanTargetProgress> updates)
+    {
+        foreach (var update in updates)
+        {
+            for (var i = 0; i < TargetProgress.Count; i++)
+            {
+                if (TargetProgress[i].Path != update.Path) continue;
+                var row = new TargetProgressRow(update.Path, update.State, update.ScannedFiles,
+                    update.InfectedFiles, update.TotalFiles);
+                if (TargetProgress[i] != row) TargetProgress[i] = row;
+                break;
+            }
         }
     }
 
@@ -359,21 +421,26 @@ public sealed partial class ScanViewModel : ViewModelBase
     // instead of scheduling thousands of UI updates for large directory scans.
     private sealed class LiveResults : IProgress<ScanProgress>
     {
-        private readonly Queue<ScanProgress> _recent = new();
-        private readonly List<ScanProgress> _alerts = [];
+        private readonly Queue<(long Order, ScanProgress Value)> _recent = new();
+        private readonly List<(long Order, ScanProgress Value)> _alerts = [];
+        private readonly Dictionary<string, ScanTargetProgress> _targetUpdates = new();
+        private long _sequence;
         private ScanProgress? _latest;
 
         public void Report(ScanProgress value)
         {
             lock (_recent)
             {
+                if (value.Target != null) _targetUpdates[value.Target.Path] = value.Target;
+                if (string.IsNullOrEmpty(value.CurrentFile)) return;
                 _latest = value;
+                var entry = (++_sequence, value);
                 if (value.StatusMessage == "OK")
                 {
-                    if (_recent.Count >= 100) _recent.Dequeue();
-                    _recent.Enqueue(value);
+                    if (_recent.Count >= 1000) _recent.Dequeue();
+                    _recent.Enqueue(entry);
                 }
-                else _alerts.Add(value);
+                else _alerts.Add(entry);
             }
         }
 
@@ -381,13 +448,18 @@ public sealed partial class ScanViewModel : ViewModelBase
         {
             ScanProgress? last;
             ScanProgress[] rows;
+            ScanTargetProgress[] updates;
             lock (_recent)
             {
                 last = _latest;
-                if (last == null && result == null) return;
+                updates = _targetUpdates.Values.ToArray();
+                _targetUpdates.Clear();
+                if (last == null && result == null && updates.Length == 0) return;
                 _latest = null;
-                rows = _alerts.Concat(_recent.Reverse()).ToArray();
+                rows = _alerts.Concat(_recent).OrderByDescending(row => row.Order).Select(row => row.Value).ToArray();
             }
+            view.UpdateTargetProgress(updates);
+            if (last == null && result == null) return;
             if (last != null)
             {
                 view.CurrentScanningFile = last.CurrentFile;
@@ -402,9 +474,15 @@ public sealed partial class ScanViewModel : ViewModelBase
                 IsInfected = !d.Quarantined,
                 ThreatName = d.ThreatName
             }) ?? [];
-            view.Results = detections.Concat(rows
-                .Where(row => result == null || !row.StatusMessage.EndsWith("FOUND", StringComparison.OrdinalIgnoreCase))
-                .Select(row => new DisplayScanResult { FilePath = row.CurrentFile, Status = row.StatusMessage })).ToList();
+            var visibleRows = rows
+                .Where(row => result == null || !row.StatusMessage.EndsWith("FOUND", StringComparison.OrdinalIgnoreCase));
+            DisplayScanResult Display(ScanProgress row) => new()
+                { FilePath = row.CurrentFile, Status = row.StatusMessage };
+            var cleanCount = 0;
+            view.DetailedResults = detections.Concat(visibleRows.Select(Display)).ToList();
+            view.Results = detections.Concat(visibleRows
+                .Where(row => row.StatusMessage != "OK" || cleanCount++ < 100)
+                .Select(Display)).ToList();
         }
     }
 }

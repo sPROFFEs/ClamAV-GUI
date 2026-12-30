@@ -111,6 +111,8 @@ public sealed class ClamAvScanner : IClamAvScanner
         {
             throw new ArgumentException("Scan request contains no targets.", nameof(request));
         }
+        if (request.Origin != ScanOrigin.Monitoring && request.Targets.Count > ScanLimits.MaxOnDemandTargets)
+            throw new ArgumentException($"A scan can contain at most {ScanLimits.MaxOnDemandTargets} targets.", nameof(request));
 
         IScanBackend? selectedBackend = null;
 
@@ -147,7 +149,7 @@ public sealed class ClamAvScanner : IClamAvScanner
         _logger.LogInformation("Starting scan with backend {BackendKind}", selectedBackend.Kind);
         var useVault = request.MoveToQuarantine && _quarantineService != null;
         var backendRequest = useVault ? request with { MoveToQuarantine = false } : request;
-        var result = request.Targets.Count > 1
+        var result = request.Targets.Count > 1 || (request.Origin != ScanOrigin.Monitoring && progress != null)
             ? await MultiTargetScan.RunAsync(selectedBackend, backendRequest, progress, cancellationToken)
             : await selectedBackend.ScanAsync(backendRequest, progress, cancellationToken);
 

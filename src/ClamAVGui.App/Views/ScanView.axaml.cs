@@ -7,9 +7,24 @@ namespace ClamAVGui.App.Views;
 
 public partial class ScanView : UserControl
 {
+    private ScanResultsWindow? _resultsWindow;
+
     public ScanView()
     {
         InitializeComponent();
+    }
+
+    private void OnPopOutClick(object? sender, RoutedEventArgs e)
+    {
+        if (_resultsWindow != null)
+        {
+            _resultsWindow.Activate();
+            return;
+        }
+        _resultsWindow = new ScanResultsWindow { DataContext = DataContext };
+        _resultsWindow.Closed += (_, _) => _resultsWindow = null;
+        if (TopLevel.GetTopLevel(this) is Window owner) _resultsWindow.Show(owner);
+        else _resultsWindow.Show();
     }
 
     private async void OnRemoveTargetClick(object? sender, RoutedEventArgs e)
