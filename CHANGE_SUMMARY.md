@@ -11,6 +11,12 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Added optional Windows portable storage through `CLAMAV_GUI_PORTABLE_ROOT` and a launcher and publishing instructions.
 - Updated the README and added the scan guide and portable packaging instructions.
 
+## Scan readability update
+
+- Increased scan text size and spacing, with separate columns for target, completion, files, infections and status.
+- Added a stacked progress layout for narrow panels and tooltips for truncated paths.
+- Separated result status from paths, improved pop-out wrapping and formatted large file counts.
+
 ## Main files
 
 | Area | Files |

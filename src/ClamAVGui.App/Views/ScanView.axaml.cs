@@ -14,6 +14,17 @@ public partial class ScanView : UserControl
         InitializeComponent();
     }
 
+    private void OnProgressPanelSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var wide = this.FindControl<ScrollViewer>("WideProgress");
+        var compact = this.FindControl<ScrollViewer>("CompactProgress");
+        if (wide is null || compact is null) return;
+
+        // Leave room for the table columns and its vertical scrollbar.
+        var useCompactLayout = e.NewSize.Width < 680;
+        wide.IsVisible = !useCompactLayout;
+        compact.IsVisible = useCompactLayout;
+    }
     private void OnPopOutClick(object? sender, RoutedEventArgs e)
     {
         if (_resultsWindow != null)

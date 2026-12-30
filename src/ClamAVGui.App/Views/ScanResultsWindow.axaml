@@ -3,7 +3,7 @@
         xmlns:vm="using:ClamAVGui.App.ViewModels"
         x:Class="ClamAVGui.App.Views.ScanResultsWindow"
         x:DataType="vm:ScanViewModel"
-        Title="Scan results" Width="900" Height="620" MinWidth="520" MinHeight="320"
+        Title="Scan results" Width="960" Height="620" MinWidth="520" MinHeight="320"
         WindowStartupLocation="CenterOwner">
     <Grid RowDefinitions="Auto,*" Margin="20">
         <Border Classes="clamav-card" Padding="14" Margin="0,0,0,12">
@@ -28,14 +28,14 @@
                     <DataTemplate x:DataType="vm:DisplayScanResult">
                         <Grid ColumnDefinitions="*,Auto" Margin="8,6">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="{Binding FilePath}" TextWrapping="Wrap" FontFamily="Monospace"/>
-                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" Opacity="0.8"/>
+                                <TextBlock Text="{Binding FilePath}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontSize="14" ToolTip.Tip="{Binding FilePath}"/>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontSize="13" Opacity="0.85" ToolTip.Tip="{Binding Status}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="5" Margin="12,0,0,0" VerticalAlignment="Center">
                                 <Button Classes="clamav-danger" Content="Quarantine" IsVisible="{Binding IsInfected}"
-                                        Click="OnQuarantineClick" Tag="{Binding}" Padding="8,4"/>
+                                        Click="OnQuarantineClick" Tag="{Binding}" Padding="10,5" FontSize="13"/>
                                 <Button Classes="clamav-secondary" Content="Open folder" IsVisible="{Binding !Quarantined}"
-                                        Click="OnOpenFolderClick" Tag="{Binding}" Padding="8,4"/>
+                                        Click="OnOpenFolderClick" Tag="{Binding}" Padding="10,5" FontSize="13"/>
                             </StackPanel>
                         </Grid>
                     </DataTemplate>

@@ -29,7 +29,7 @@ public sealed record TargetProgressRow(string Path, ScanTargetState State, int F
         _ when Total is > 0 => $"{Math.Min(99, Files * 100L / Total.Value)}%",
         _ => "—"
     };
-    public string FileCount => State == ScanTargetState.Counting ? $"{Files} / counting…" : $"{Files} / {(Total?.ToString() ?? "—")}";
+    public string FileCount => $"{Files:N0} / {(Total?.ToString("N0") ?? "—")}";
     public string Status => State == ScanTargetState.Completed && Infected > 0
         ? "Completed · threats found" : State == ScanTargetState.Starting ? "Starting scanner…"
         : State == ScanTargetState.Counting ? "Counting files…" : State.ToString();
