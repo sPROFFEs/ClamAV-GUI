@@ -35,6 +35,9 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
+            CrashLog.Write("UI dispatcher", e.Exception);
+
         Services = BuildServices();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)

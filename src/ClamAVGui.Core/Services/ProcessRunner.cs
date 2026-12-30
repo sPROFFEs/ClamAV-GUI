@@ -78,6 +78,7 @@ public sealed class ProcessRunner : IProcessRunner
                 throw new InvalidOperationException($"Failed to start process: {request.FileName}");
             }
 
+            using var lifetime = OwnedProcessLifetime.Attach(process);
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 

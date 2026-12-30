@@ -58,6 +58,19 @@
                 </StackPanel>
             </Border>
 
+            <Border Classes="clamav-card" IsVisible="{Binding HasUntrackedScans}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Untracked ClamAV scans are running" FontSize="16" FontWeight="SemiBold"
+                               Foreground="{StaticResource ClamAvWarning}" TextWrapping="Wrap"/>
+                    <TextBlock Text="These scans belong to another or previous GUI session. Their progress cannot be recovered here. Let them finish before starting another scan."
+                               FontSize="14" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding UntrackedScanIds, StringFormat='Process IDs: {0}'}"
+                               FontSize="13" TextWrapping="Wrap" Opacity="0.8"/>
+                    <Button Classes="clamav-secondary" Content="Refresh" Command="{Binding RefreshUntrackedScansCommand}"
+                            HorizontalAlignment="Left" Padding="10,5"/>
+                </StackPanel>
+            </Border>
+
             <!-- Active Scan Status / Progress Card -->
             <Border Classes="clamav-card" IsVisible="{Binding ScanVerdictText, Converter={StaticResource NullToBoolConverter}}">
                 <StackPanel Spacing="8">

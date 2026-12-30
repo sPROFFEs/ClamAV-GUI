@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using ClamAVGui.Core.Interfaces;
@@ -81,6 +82,44 @@ public sealed partial class ScanViewModel : ViewModelBase
 
     public ObservableCollection<ScanTarget> Targets { get; } = new();
     public ObservableCollection<TargetProgressRow> TargetProgress { get; } = new();
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUntrackedScans))]
+    private int _untrackedScanCount;
+
+    [ObservableProperty]
+    private string _untrackedScanIds = string.Empty;
+
+    public bool HasUntrackedScans => UntrackedScanCount > 0;
+    private DispatcherTimer? _untrackedScanTimer;
+
+    [RelayCommand]
+    public void RefreshUntrackedScans()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var processes = Process.GetProcessesByName("clamscan");
+            var ids = new List<int>();
+            foreach (var process in processes)
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (!process.HasExited && !OwnedProcessLifetime.IsTracked(process.Id))
+                            ids.Add(process.Id);
+                    }
+                    catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
+                }
+            }
+            ids.Sort();
+            UntrackedScanIds = string.Join(", ", ids);
+            UntrackedScanCount = ids.Count;
+        }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
+
     public int MaxTargets => ScanLimits.MaxOnDemandTargets;
 
     public void ApplyDefaults(SettingsViewModel settings)
@@ -105,6 +144,13 @@ public sealed partial class ScanViewModel : ViewModelBase
         _quarantineService = quarantineService;
         _notificationService = notificationService;
         _targetStore = new ScanTargetStore(platformService.UserDataDirectory);
+        if (OperatingSystem.IsWindows())
+        {
+            RefreshUntrackedScans();
+            _untrackedScanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            _untrackedScanTimer.Tick += (_, _) => RefreshUntrackedScans();
+            _untrackedScanTimer.Start();
+        }
     }
 
     public async Task LoadTargetsAsync()

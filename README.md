@@ -18,6 +18,11 @@
 [![Release](https://img.shields.io/github/v/release/sPROFFEs/ClamAV-GUI?include_prereleases)](https://github.com/sPROFFEs/ClamAV-GUI/releases)
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE.md)
 
+### Crash recovery on Windows
+
+GUI-owned ClamAV processes are stopped when the GUI exits, including after a crash. Scans started by an older version or another application may remain running. The Scan page lists untracked scan process IDs when detected. Let those scans finish before starting another scan. Their previous progress cannot be recovered.
+
+Crash details are written to Data/Logs/crash.log in portable mode or %LOCALAPPDATA%\ClamAVGui\Logs\crash.log in the standard Windows build. Some native crashes may only appear in Windows Event Viewer.
 ## Description
 
 **ClamAV-GUI** is a cross-platform desktop application written in C# and powered by **Avalonia UI** that provides a modern graphical interface for the open-source **ClamAV** antivirus engine.

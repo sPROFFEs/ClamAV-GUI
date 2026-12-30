@@ -9,6 +9,7 @@ internal class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        CrashLog.Install();
         if (args is ["--update-definitions"])
         {
             try
@@ -30,6 +31,12 @@ internal class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new Win32PlatformOptions
+            {
+                RenderingMode = [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software],
+                CompositionMode = [Win32CompositionMode.RedirectionSurface],
+                ShouldRenderOnUIThread = true
+            })
             .WithInterFont()
             .LogToTrace();
 }

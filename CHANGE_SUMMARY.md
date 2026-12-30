@@ -17,6 +17,14 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Added a stacked progress layout for narrow panels and tooltips for truncated paths.
 - Separated result status from paths, improved pop-out wrapping and formatted large file counts.
 
+## Crash and process cleanup update
+
+- Updated Avalonia 11 dependencies and selected the Windows redirection-surface renderer with UI-thread rendering as a stability mitigation.
+- Added local crash logging in the application data Logs/crash.log directory.
+- Attached GUI-owned Windows scan, update and managed daemon processes to jobs that close when the GUI exits.
+- Added a warning with process IDs for scans outside the current GUI session. Their old progress cannot be recovered.
+- Added a Windows job lifetime test and verified cleanup by terminating an isolated test host.
+
 ## Main files
 
 | Area | Files |
