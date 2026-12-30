@@ -157,7 +157,12 @@ public sealed class ClamAvScanner : IClamAvScanner
         var useVault = request.MoveToQuarantine && _quarantineService != null;
         var backendRequest = useVault ? request with { MoveToQuarantine = false } : request;
         ScanExecutionResult result;
-        if (request.Targets.Count > 1 || (request.Origin != ScanOrigin.Monitoring && progress != null))
+        // Monitoring supplies a bounded batch of changed files. Process-backed
+        // scanners accept multiple paths, so load signatures once per batch.
+        // Keep per-target parallelism and progress for on-demand scans.
+        var monitoringFiles = request.Origin == ScanOrigin.Monitoring &&
+            request.Targets.All(target => target.Type == ScanTargetType.File);
+        if (!monitoringFiles && (request.Targets.Count > 1 || (request.Origin != ScanOrigin.Monitoring && progress != null)))
         {
             var settings = _settingsService == null ? null : await _settingsService.LoadSettingsAsync(cancellationToken);
             var limit = ScanConcurrencyPolicy.GetMaxParallelTargets(

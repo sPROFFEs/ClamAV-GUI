@@ -13,3 +13,7 @@ By default, systems with at least 32 GiB of physical memory can run up to 10 tar
 The list is saved in `scan-targets.json` in the app's user data directory. It is restored on startup without checking network availability. Removing an entry updates the saved list. The list contains paths and may be sensitive.
 
 Long paths in the target list, progress display and results are shortened with an ellipsis. Hover to see the full text.
+
+## Real-time monitoring and scan performance
+
+Monitoring coalesces changed files into batches of up to 64. Process-backed scanners receive the paths together so clamscan can load signatures once per batch. Manual multi-target scans retain their configured parallel limit. The scan coordinator serializes monitoring batches and manual scan requests, so pending monitoring work may wait while a manual scan runs. File changes continue to be collected during the scan.

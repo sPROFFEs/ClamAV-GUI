@@ -41,6 +41,11 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Handle fully qualified filesystem paths returned as relative URIs in all file and folder pickers. Reject unsupported paths with a visible notification.
 - Added tests for local paths, network paths and unsupported URIs.
 
+## Real-time scan batching
+
+- Routes monitoring file batches to the backend together, avoiding a separate clamscan process and signature load per changed file.
+- Preserves manual target parallelism and the shared scan coordinator. Added routing tests and verified multi-file results with the bundled engine and a harmless local test signature.
+
 ## Main files
 
 | Area | Files |
