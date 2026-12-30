@@ -31,6 +31,11 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - Added a persistent bypass in Threat Scanning Preferences and a display of detected memory and the effective limit.
 - Added boundary and concurrent-run tests, including the bypass.
 
+## Portable FreshClam configuration fix
+
+- When no FreshClam configuration exists, generate a temporary configuration pointing to the scanner database. Existing configurations are preserved and the temporary file is removed after the update.
+- Added tests for missing and existing configurations and cleanup on failure.
+
 ## Main files
 
 | Area | Files |
