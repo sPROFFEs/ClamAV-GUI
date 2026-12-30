@@ -55,6 +55,8 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 
 ## Scheduler target-list crash fix
 
+See the [scheduler crash report](docs/BUG_SCHEDULER_TARGET_LIST_CRASH.md) for reproduction, cause and verification.
+
 - Fixed a runtime type-resolution exception when the scheduler renders a selected folder. The remove button now uses a code-behind handler.
 - Added a headless Avalonia test that renders a saved target and removes it. The original template fails this test with the same exception seen in the crash log.
 

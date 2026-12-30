@@ -96,6 +96,8 @@ In **Settings → Appearance and startup**, choose Dark, Light or System, and op
 
 ### Daily and weekly scans
 
+The scheduler folder-selection crash and its fix are documented in the [bug report](docs/BUG_SCHEDULER_TARGET_LIST_CRASH.md).
+
 Open **Scan scheduler**. Add up to 10 folders, drive roots or UNC shares such as \\server\share. Choose **Daily** or **Weekly**, select a day for weekly scans, enter the local time in 24-hour format, and save. Targets run with the same memory-based concurrency limit as manual scans.
 
 Windows uses Task Scheduler while the user is signed in. Use UNC paths for network shares where possible, and ensure the signed-in account has read access. Mapped drives must be visible to that account. Targets can be saved while a share is offline. An unavailable target may fail at scan time while other targets continue.
