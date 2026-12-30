@@ -36,6 +36,11 @@ Based on sPROFFEs/ClamAV-GUI commit `c367db0d2682888427bf6425ff0e395aa4dfdd34`. 
 - When no FreshClam configuration exists, generate a temporary configuration pointing to the scanner database. Existing configurations are preserved and the temporary file is removed after the update.
 - Added tests for missing and existing configurations and cleanup on failure.
 
+## Folder picker crash fix
+
+- Handle fully qualified filesystem paths returned as relative URIs in all file and folder pickers. Reject unsupported paths with a visible notification.
+- Added tests for local paths, network paths and unsupported URIs.
+
 ## Main files
 
 | Area | Files |
